@@ -1,4 +1,5 @@
 #!/bin/bash
+# Description: Rewrites relative script/config links in Markdown files to full GitHub URLs.
 
 # Base GitHub Blob URL for the linux-environment-automation repository
 BASE_URL="https://github.com/77777kaz77777/linux-environment-automation/blob/main"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Description: Restarts libvirt-dbus and virtqemud when Cockpit says the virtualization service is not active.
 # Cockpit "Virtualization service (libvirt) is not active" = Cockpit's first call to
 # libvirt-dbus (system bus, as root) failed. Test it, restart the bridge, test again.
 # Run:  sudo ~/claude/fix-cockpit-vms.sh

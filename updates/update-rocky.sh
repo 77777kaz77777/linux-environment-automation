@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# update — system update for the G15 (Rocky 10)
+# Description: Full system update for Rocky Linux: dnf upgrade, kernel and firmware checks, reboot check.
 #   update        refresh metadata + upgrade all packages (asks to confirm)
 #   update -y     same, no prompt
 #   update -c     check only: list pending updates, change nothing

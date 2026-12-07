@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Description: Generates the website's script pages, folder overviews and home page before the build.
 """generate_site_config.py — prepares the site before `zensical build`.
 
 For every script/config in the repo it generates a page (<file>.md) with a

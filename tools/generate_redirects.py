@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Description: Writes redirect pages so old links to moved scripts keep working on the site.
 """generate_redirects.py: write redirect pages for moved guides.
 
 Run after `zensical build`. For every old address in redirects.yml it writes a

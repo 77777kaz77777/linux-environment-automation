@@ -1,4 +1,5 @@
 #!/usr/bin/python3 -I
+# Description: Checks each entry in a zip, even a truncated one, for completeness and CRC errors.
 """Walk a zip's local file headers (no central directory needed) and report each
 entry: name, sizes, and whether its data is complete and passes CRC."""
 import struct, sys, zlib, os

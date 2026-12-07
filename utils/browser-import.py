@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Description: Merges Brave/Firefox bookmark exports into one linkding import file, turning folders into tags.
 """Merge Brave/Firefox bookmark exports into one linkding-ready file, turning folders into tags.
 
 linkding's importer ignores folders (it only reads the TAGS attribute), so a bookmark in

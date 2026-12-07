@@ -130,8 +130,8 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 ### 📁 utils (General standalone helper scripts)
 
 | File | Description |
-|---|---|
-| <a href="utils/browser-import.py"><code>browser-import.py</code></a> |  |
+| --- | --- |
+| <a href="utils/browser-import.py"><code>browser-import.py</code></a> | |
 | <a href="utils/cockpit-vm-diag.sh"><code>cockpit-vm-diag.sh</code></a> | Read-only: why does Cockpit → Virtual machines hang with admin access? |
 | <a href="utils/create-script-template.sh"><code>create-script-template.sh</code></a> | Interactive generator that scaffolds a new, executable Bash script with standard headers and strict error handling flags. |
 | <a href="utils/fix-cockpit-vms.sh"><code>fix-cockpit-vms.sh</code></a> | Cockpit "Virtualization service (libvirt) is not active" = Cockpit's first call to |
@@ -141,5 +141,5 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 | <a href="utils/system-health-report.sh"><code>system-health-report.sh</code></a> | Diagnostic script that generates a quick report on system health, disk usage, and failed services. |
 | <a href="utils/toggle-tailscale.sh"><code>toggle-tailscale.sh</code></a> | Script to easily toggle Tailscale connections, including a prompt for selecting an exit node. |
 | <a href="utils/virt-remover.sh"><code>virt-remover.sh</code></a> | Interactive script to uninstall virt-manager or completely purge the KVM/libvirt virtualization stack. |
-| <a href="utils/zipscan.py"><code>zipscan.py</code></a> |  |
+| <a href="utils/zipscan.py"><code>zipscan.py</code></a> | |
 <!-- END_SECTION:tree -->

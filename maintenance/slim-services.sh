@@ -5,13 +5,19 @@
 #   sudo ~/claude/slim-services.sh -y --kdump # also drop kdump + its 256M RAM reservation
 # Undo any unit:  sudo systemctl enable --now <unit>
 set -uo pipefail
-[[ $EUID -eq 0 ]] || { echo "run with sudo"; exit 1; }
-APPLY=0; KDUMP=0
-for a in "$@"; do case $a in -y) APPLY=1;; --kdump) KDUMP=1;; esac; done
+[[ $EUID -eq 0 ]] || {
+  echo "run with sudo"
+  exit 1
+}
+APPLY=0
+KDUMP=0
+for a in "$@"; do case $a in -y) APPLY=1 ;; --kdump) KDUMP=1 ;; esac done
 run() { if ((APPLY)); then "$@"; else echo "    would: $*"; fi; }
 
 off() { # off "<reason>" unit...
-  local why=$1; shift; local todo=()
+  local why=$1
+  shift
+  local todo=()
   for u in "$@"; do
     systemctl cat "$u" &>/dev/null || continue
     { systemctl is-enabled -q "$u" 2>/dev/null || systemctl is-active -q "$u"; } && todo+=("$u")
@@ -49,9 +55,10 @@ fi
 echo "== Tuning (tuned profile 'homelab' = balanced + container-host tweaks)"
 echo "  - THP always->madvise (Postgres/Redis prefer it), swappiness 60->10, overcommit=1 (fixes Redis warning)"
 if ((APPLY)); then
-  d=/etc/tuned/homelab; [[ -d /etc/tuned/profiles ]] && d=/etc/tuned/profiles/homelab
+  d=/etc/tuned/homelab
+  [[ -d /etc/tuned/profiles ]] && d=/etc/tuned/profiles/homelab
   mkdir -p $d
-  cat > $d/tuned.conf <<'EOF'
+  cat >$d/tuned.conf <<'EOF'
 [main]
 summary=balanced + homelab container host tweaks
 include=balanced
@@ -66,7 +73,8 @@ EOF
   tuned-adm profile homelab
 fi
 
-echo; echo "== Result"
+echo
+echo "== Result"
 if ((APPLY)); then
   echo "  active tuned: $(tuned-adm active | sed 's/.*: //')   THP: $(cat /sys/kernel/mm/transparent_hugepage/enabled)"
   echo "  swappiness=$(sysctl -n vm.swappiness) overcommit=$(sysctl -n vm.overcommit_memory)"

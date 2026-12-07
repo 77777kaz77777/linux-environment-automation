@@ -1,8 +1,8 @@
 #!/bin/bash
 # Turn off services G15 doesn't use + small tuning for a container host.
-#   sudo ~/claude/slim-services.sh            # dry run: show what would change
-#   sudo ~/claude/slim-services.sh -y         # apply
-#   sudo ~/claude/slim-services.sh -y --kdump # also drop kdump + its 256M RAM reservation
+#   sudo ~/slim-services.sh            # dry run: show what would change
+#   sudo ~/slim-services.sh -y         #  apply
+#   sudo ~/slim-services.sh -y --kdump # also drop kdump + its 256M RAM reservation
 # Undo any unit:  sudo systemctl enable --now <unit>
 set -uo pipefail
 [[ $EUID -eq 0 ]] || {

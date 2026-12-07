@@ -64,6 +64,7 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 | <a href="maintenance/clean-mint.sh"><code>clean-mint.sh</code></a> | Cleanup routine for clearing out old APT packages and caches on Linux Mint. |
 | <a href="maintenance/debloat-fedora-kde.sh"><code>debloat-fedora-kde.sh</code></a> | Script to remove Akonadi/PIM bloat, unused media tools, office suites, and clear caches on Fedora KDE. |
 | <a href="maintenance/fedora-cleanup.sh"><code>fedora-cleanup.sh</code></a> | Full-system cleanup routine for Fedora (Caches, Orphans, Logs, KDE, Trash). |
+| <a href="maintenance/slim-services.sh"><code>slim-services.sh</code></a> | Turn off services G15 doesn't use + small tuning for a container host. |
 | <a href="maintenance/system-cleanup.sh"><code>system-cleanup.sh</code></a> | Safe cleanup script for wiping temporary files and old system logs |
 
 
@@ -122,6 +123,7 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 | <a href="updates/update-arch.sh"><code>update-arch.sh</code></a> | Automated system maintenance and update script for Arch Linux and CachyOS. |
 | <a href="updates/update-fedora.sh"><code>update-fedora.sh</code></a> | Automated system maintenance, backup, and upgrade script designed for Fedora KDE. |
 | <a href="updates/update-mint.sh"><code>update-mint.sh</code></a> | Automated system update script for Debian/Mint handling APT, Flatpaks, and cleanups. |
+| <a href="updates/update-rocky.sh"><code>update-rocky.sh</code></a> | update — system update for the G15 (Rocky 10) |
 | <a href="updates/update-ubuntu.sh"><code>update-ubuntu.sh</code></a> | Automated system update and maintenance script tailored for Ubuntu and Debian. |
 
 
@@ -129,10 +131,15 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 
 | File | Description |
 |---|---|
+| <a href="utils/browser-import.py"><code>browser-import.py</code></a> |  |
+| <a href="utils/cockpit-vm-diag.sh"><code>cockpit-vm-diag.sh</code></a> | Read-only: why does Cockpit → Virtual machines hang with admin access? |
 | <a href="utils/create-script-template.sh"><code>create-script-template.sh</code></a> | Interactive generator that scaffolds a new, executable Bash script with standard headers and strict error handling flags. |
+| <a href="utils/fix-cockpit-vms.sh"><code>fix-cockpit-vms.sh</code></a> | Cockpit "Virtualization service (libvirt) is not active" = Cockpit's first call to |
 | <a href="utils/manage-vpn.sh"><code>manage-vpn.sh</code></a> | Quick toggle script to bring WireGuard connections up or down using WG-Quick. |
 | <a href="utils/pull-script.sh"><code>pull-script.sh</code></a> | Interactively pulls and downloads an individual shell script from  a specified folder within the remote GitHub repository, then makes it executable. |
+| <a href="utils/remove-cockpit-banner.sh"><code>remove-cockpit-banner.sh</code></a> | Remove Cockpit's "Web console: https://..." banner from SSH (motd) and console (issue) logins. |
 | <a href="utils/system-health-report.sh"><code>system-health-report.sh</code></a> | Diagnostic script that generates a quick report on system health, disk usage, and failed services. |
 | <a href="utils/toggle-tailscale.sh"><code>toggle-tailscale.sh</code></a> | Script to easily toggle Tailscale connections, including a prompt for selecting an exit node. |
 | <a href="utils/virt-remover.sh"><code>virt-remover.sh</code></a> | Interactive script to uninstall virt-manager or completely purge the KVM/libvirt virtualization stack. |
+| <a href="utils/zipscan.py"><code>zipscan.py</code></a> |  |
 <!-- END_SECTION:tree -->

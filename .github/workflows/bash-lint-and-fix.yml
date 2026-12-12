@@ -31,9 +31,11 @@ jobs:
           sudo apt-get install -y shfmt shellcheck patch dos2unix
 
       - name: Pull latest changes before modifying files
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           git config pull.rebase true
-          git pull origin ${{ github.head_ref || github.ref_name }}
+          git pull origin "$BRANCH"
 
       - name: Sanitize hidden web formatting
         run: |

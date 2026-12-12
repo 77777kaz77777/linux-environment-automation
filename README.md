@@ -130,7 +130,7 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 ### 📁 utils (General standalone helper scripts)
 
 | File | Description |
-|---|---|
+| --- | --- |
 | <a href="utils/browser-import.py"><code>browser-import.py</code></a> | Merges Brave/Firefox bookmark exports into one linkding import file, turning folders into tags. |
 | <a href="utils/cockpit-vm-diag.sh"><code>cockpit-vm-diag.sh</code></a> | Read-only: why does Cockpit → Virtual machines hang with admin access? |
 | <a href="utils/create-script-template.sh"><code>create-script-template.sh</code></a> | Interactive generator that scaffolds a new, executable Bash script with standard headers and strict error handling flags. |

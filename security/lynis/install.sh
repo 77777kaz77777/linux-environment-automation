@@ -18,7 +18,10 @@ check_os() {
   . /etc/os-release
   case " ${ID:-} ${ID_LIKE:-} " in
     *" rhel "* | *" fedora "* | *" rocky "* | *" almalinux "*) ;;
-    *) echo "Only for Rocky/Alma/RHEL/Fedora (found ${ID:-unknown})" >&2; exit 1 ;;
+    *)
+      echo "Only for Rocky/Alma/RHEL/Fedora (found ${ID:-unknown})" >&2
+      exit 1
+      ;;
   esac
   OS_ID="$ID"
 }
@@ -37,12 +40,21 @@ main() {
     case "$1" in
       --dry-run) DRY=1 ;;
       -y | --yes) YES=1 ;;
-      -h | --help) usage; exit 0 ;;
-      *) usage; exit 2 ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        usage
+        exit 2
+        ;;
     esac
     shift
   done
-  ((DRY)) || [[ $EUID -eq 0 ]] || { echo "Run with sudo" >&2; exit 1; }
+  ((DRY)) || [[ $EUID -eq 0 ]] || {
+    echo "Run with sudo" >&2
+    exit 1
+  }
   check_os
 
   if ! ((YES || DRY)); then

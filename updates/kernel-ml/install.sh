@@ -19,17 +19,29 @@ main() {
     case "$1" in
       --dry-run) DRY=1 ;;
       -y | --yes) YES=1 ;;
-      -h | --help) usage; exit 0 ;;
-      *) usage; exit 2 ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        usage
+        exit 2
+        ;;
     esac
     shift
   done
-  ((DRY)) || [[ $EUID -eq 0 ]] || { echo "Run with sudo" >&2; exit 1; }
+  ((DRY)) || [[ $EUID -eq 0 ]] || {
+    echo "Run with sudo" >&2
+    exit 1
+  }
   # shellcheck source=/dev/null
   . /etc/os-release
   case " ${ID:-} ${ID_LIKE:-} " in
     *" rhel "* | *" rocky "* | *" almalinux "*) ;;
-    *) echo "Only for Rocky/Alma/RHEL (found ${ID:-unknown})" >&2; exit 1 ;;
+    *)
+      echo "Only for Rocky/Alma/RHEL (found ${ID:-unknown})" >&2
+      exit 1
+      ;;
   esac
   local major="${VERSION_ID%%.*}"
 

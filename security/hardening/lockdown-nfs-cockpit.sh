@@ -20,12 +20,21 @@ main() {
     case "$1" in
       --dry-run) DRY=1 ;;
       -y | --yes) YES=1 ;;
-      -h | --help) usage; exit 0 ;;
-      *) usage; exit 2 ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        usage
+        exit 2
+        ;;
     esac
     shift
   done
-  ((DRY)) || [[ $EUID -eq 0 ]] || { echo "Run with sudo" >&2; exit 1; }
+  ((DRY)) || [[ $EUID -eq 0 ]] || {
+    echo "Run with sudo" >&2
+    exit 1
+  }
   echo "Will disable: ${UNITS[*]}"
   echo "Will remove from zone '$ZONE': nfs nfs3 mountd rpc-bind cockpit, 9090/tcp"
   if ! ((YES || DRY)); then
@@ -43,7 +52,9 @@ main() {
   run firewall-cmd --reload
 
   ((DRY)) && return 0
-  echo "=== zone $ZONE ==="; firewall-cmd --zone="$ZONE" --list-all
-  echo "=== NFS units ==="; systemctl is-active "${UNITS[@]}" | paste -sd' ' || true
+  echo "=== zone $ZONE ==="
+  firewall-cmd --zone="$ZONE" --list-all
+  echo "=== NFS units ==="
+  systemctl is-active "${UNITS[@]}" | paste -sd' ' || true
 }
 main "$@"

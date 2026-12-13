@@ -14,7 +14,10 @@ FAIL=0
 usage() { sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; }
 run() { if ((DRY)); then echo "  [dry-run] $*"; else "$@"; fi; }
 ok() { echo "  [OK]   $*"; }
-bad() { echo "  [FAIL] $*"; FAIL=1; }
+bad() {
+  echo "  [FAIL] $*"
+  FAIL=1
+}
 
 has_nvidia() {
   local d
@@ -27,12 +30,24 @@ has_nvidia() {
 main() {
   case "${1:-}" in
     --dry-run) DRY=1 ;;
-    -h | --help) usage; exit 0 ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
     "") ;;
-    *) usage; exit 2 ;;
+    *)
+      usage
+      exit 2
+      ;;
   esac
-  ((DRY)) || [[ $EUID -eq 0 ]] || { echo "Run with sudo" >&2; exit 1; }
-  rpm -q kernel-ml-core >/dev/null 2>&1 || { echo "kernel-ml not installed: run install.sh first" >&2; exit 1; }
+  ((DRY)) || [[ $EUID -eq 0 ]] || {
+    echo "Run with sudo" >&2
+    exit 1
+  }
+  rpm -q kernel-ml-core >/dev/null 2>&1 || {
+    echo "kernel-ml not installed: run install.sh first" >&2
+    exit 1
+  }
 
   echo "== Installing"
   if systemctl cat kernel-ml-update.service >/dev/null 2>&1; then
@@ -44,7 +59,8 @@ main() {
   local new img args a def
   new=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-ml-core | sort -V | tail -1)
   img=/boot/vmlinuz-$new
-  echo; echo "== Newest kernel-ml: $new"
+  echo
+  echo "== Newest kernel-ml: $new"
 
   echo "== NVIDIA DKMS"
   if ! has_nvidia; then
@@ -61,15 +77,26 @@ main() {
   [[ -f "$img" ]] && ok "$img present" || bad "$img missing"
   args=$(grubby --info="$img" 2>/dev/null | sed -n 's/^args=//p')
   for a in $KERNEL_ARGS; do
-    if grep -q -- "$a" <<<"$args"; then ok "$a"
-    else run grubby --update-kernel="$img" --args="$a"; bad "$a was missing: added, re-run to confirm"; fi
+    if grep -q -- "$a" <<<"$args"; then
+      ok "$a"
+    else
+      run grubby --update-kernel="$img" --args="$a"
+      bad "$a was missing: added, re-run to confirm"
+    fi
   done
   def=$(grubby --default-kernel)
-  if [[ "$def" == "$img" ]]; then ok "default: $def"
-  else run grubby --set-default="$img"; bad "default was $def: set to $img, re-run to confirm"; fi
+  if [[ "$def" == "$img" ]]; then
+    ok "default: $def"
+  else
+    run grubby --set-default="$img"
+    bad "default was $def: set to $img, re-run to confirm"
+  fi
 
   echo
-  if ((FAIL)); then echo "== CHECK ABOVE before rebooting"; exit 1; fi
+  if ((FAIL)); then
+    echo "== CHECK ABOVE before rebooting"
+    exit 1
+  fi
   echo "== READY: reboot when convenient"
 }
 main "$@"

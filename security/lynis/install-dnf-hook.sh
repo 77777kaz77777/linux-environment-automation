@@ -15,15 +15,27 @@ run() { if ((DRY)); then echo "  [dry-run] $*"; else "$@"; fi; }
 main() {
   case "${1:-}" in
     --dry-run) DRY=1 ;;
-    -h | --help) usage; exit 0 ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
     "") ;;
-    *) usage; exit 2 ;;
+    *)
+      usage
+      exit 2
+      ;;
   esac
-  ((DRY)) || [[ $EUID -eq 0 ]] || { echo "Run with sudo" >&2; exit 1; }
-  command -v rkhunter >/dev/null || ((DRY)) || { echo "rkhunter not installed: run harden.sh first" >&2; exit 1; }
+  ((DRY)) || [[ $EUID -eq 0 ]] || {
+    echo "Run with sudo" >&2
+    exit 1
+  }
+  command -v rkhunter >/dev/null || ((DRY)) || {
+    echo "rkhunter not installed: run harden.sh first" >&2
+    exit 1
+  }
 
-  rpm -q python3-dnf-plugin-post-transaction-actions >/dev/null 2>&1 \
-    || run dnf -y install python3-dnf-plugin-post-transaction-actions
+  rpm -q python3-dnf-plugin-post-transaction-actions >/dev/null 2>&1 ||
+    run dnf -y install python3-dnf-plugin-post-transaction-actions
   run install -m 755 -o root -g root "$DIR/rkhunter-after-dnf" /usr/local/sbin/rkhunter-after-dnf
   run restorecon /usr/local/sbin/rkhunter-after-dnf || true
   run install -d /etc/dnf/plugins/post-transaction-actions.d

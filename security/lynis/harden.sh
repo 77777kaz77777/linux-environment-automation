@@ -85,7 +85,7 @@ step_rkhunter() {
   ((DRY)) && return 0
   rkhunter -C
   rkhunter --update --nocolors >/dev/null 2>&1 || true # non-zero is normal when nothing changed
-  rkhunter --propupd --nocolors                       # baseline of the current binaries
+  rkhunter --propupd --nocolors                        # baseline of the current binaries
   rkhunter --check --sk --rwo --nocolors || true
   echo "  After dnf updates rkhunter flags changed binaries: see install-dnf-hook.sh"
 }
@@ -108,16 +108,31 @@ main() {
     case "$1" in
       --dry-run) DRY=1 ;;
       -y | --yes) YES=1 ;;
-      --only) ONLY="${2:?--only needs a list}"; shift ;;
-      -h | --help) usage; exit 0 ;;
-      *) usage; exit 2 ;;
+      --only)
+        ONLY="${2:?--only needs a list}"
+        shift
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        usage
+        exit 2
+        ;;
     esac
     shift
   done
-  ((DRY)) || [[ $EUID -eq 0 ]] || { echo "Run with sudo" >&2; exit 1; }
+  ((DRY)) || [[ $EUID -eq 0 ]] || {
+    echo "Run with sudo" >&2
+    exit 1
+  }
   if ! ((DRY)); then
     exec 9>"$LOCK"
-    flock -n 9 || { echo "harden.sh is already running" >&2; exit 1; }
+    flock -n 9 || {
+      echo "harden.sh is already running" >&2
+      exit 1
+    }
   fi
   if ! ((YES || DRY)); then
     read -rp "Apply steps: $ONLY ? [y/N] " a

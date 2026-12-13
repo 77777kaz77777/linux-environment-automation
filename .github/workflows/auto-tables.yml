@@ -36,10 +36,12 @@ jobs:
               "maintenance": "Cleanup & debloat routines",
               "security/clamav": "ClamAV antivirus setup, scans & signatures",
               "security/hardening": "OS hardening scripts per distro",
-              "security/network-tools": "Port scanner & OSI security reference",
+              "security/lynis": "Lynis audits, hardening & rkhunter for Rocky/RHEL",
+              "security/network-tools": "Port scanner, firewall audit & OSI security reference",
               "tools": "Site generator & repository tooling",
               "security": "Antivirus & system defense utilities",
               "updates": "Full-system update routines per distro",
+              "updates/kernel-ml": "ELRepo mainline kernel updates for Rocky/RHEL",
               "utils": "General standalone helper scripts"
           }
           

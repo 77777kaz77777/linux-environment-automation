@@ -1,0 +1,9 @@
+[Unit]
+# Installed by install.sh: upgrades ELRepo kernel-ml packages (timer: weekly).
+Description=Update ELRepo mainline kernel (kernel-ml)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/dnf -y --enablerepo=elrepo-kernel upgrade 'kernel-ml*'

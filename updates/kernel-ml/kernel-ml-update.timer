@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly ELRepo mainline kernel update
+
+[Timer]
+OnCalendar=Sun 03:30
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

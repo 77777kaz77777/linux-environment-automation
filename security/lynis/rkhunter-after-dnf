@@ -1,0 +1,55 @@
+#!/bin/sh
+# Description: After each dnf transaction, refreshes rkhunter's baseline only if RPM still verifies the tracked files.
+#
+# Installed to /usr/local/sbin by install-dnf-hook.sh; started (detached) by rkhunter.action.
+# If any RPM-owned file rkhunter tracks fails `rpm -V` (size, digest, mode, owner, group,
+# link), the baseline is NOT updated, so a tampered binary is never accepted automatically.
+# Optional alert: put an executable at /usr/local/sbin/notify-admin taking
+#   notify-admin "message" <priority: default|high> "title"
+DAT=/var/lib/rkhunter/db/rkhunter.dat
+LOG=/var/log/rkhunter/after-dnf.log
+N=/usr/local/sbin/notify-admin
+
+command -v rkhunter >/dev/null || exit 0
+mkdir -p /var/log/rkhunter
+exec >>"$LOG" 2>&1
+echo "== $(date -Iseconds) dnf transaction finished"
+
+notify() { [ -x "$N" ] && "$N" "$1" "$2" "$(hostname -s): rkhunter" || true; }
+
+[ -f "$DAT" ] || {
+  echo "no $DAT: running first propupd"
+  rkhunter --propupd --nocolors
+  exit 0
+}
+
+# rkhunter.dat lines: File:0:/usr/bin/ssh:<sha256>:<inode>:<mode>:<uid>:<gid>:<size>:<mtime>:<pkg>:0::
+files=$(awk -F: '$1=="File" && $3 ~ /^\// {print $3}' "$DAT" | sort -u)
+if [ -z "$files" ]; then
+  echo "could not read tracked file list from $DAT: baseline NOT updated"
+  notify "After-dnf hook couldn't parse rkhunter.dat; baseline not updated. See $LOG" default
+  exit 1
+fi
+
+# Verify only tracked files an RPM owns; ignore config files and mtime-only differences.
+owned=$(for f in $files; do rpm -qf "$f" >/dev/null 2>&1 && echo "$f"; done)
+# shellcheck disable=SC2086
+bad=$(rpm -V --noconfig -f $owned 2>/dev/null | awk -v list="$owned" '
+    BEGIN { n = split(list, a, "\n"); for (i = 1; i <= n; i++) t[a[i]] = 1 }
+    { path = $NF; flags = $1 }
+    (path in t) && (flags == "missing" || flags ~ /[S5MUGL]/) { print }')
+
+if [ -n "$bad" ]; then
+  echo "RPM verification FAILED for tracked files: baseline NOT updated:"
+  echo "$bad"
+  notify "rpm -V failed for rkhunter-tracked files after dnf; baseline NOT updated:
+$bad" high
+  exit 1
+fi
+
+echo "$(echo "$owned" | wc -l) RPM-owned tracked files verify OK: updating baseline"
+rkhunter --propupd --nocolors
+echo "running rkhunter check"
+rkhunter --check --sk --rwo --nocolors
+echo "== done"
+exit 0

@@ -53,10 +53,12 @@ FOLDER_DESCS = {
     "provisioning": "Bootstrap a fresh workstation in one go.",
     "maintenance": "Cleanup and debloat routines: caches, orphans, unused apps.",
     "clamav": "ClamAV antivirus: setup, scheduled scans and signature updates.",
-    "hardening": "Security hardening scripts for Fedora KDE, CachyOS and Linux Mint.",
-    "network-tools": "A threaded port scanner and an OSI-layer security reference.",
-    "security": "Antivirus, hardening and security references.",
+    "hardening": "Security hardening scripts for Fedora KDE, CachyOS, Linux Mint and Rocky servers.",
+    "network-tools": "A threaded port scanner, a firewalld exposure audit and an OSI-layer security reference.",
+    "lynis": "Lynis audits and hardening for Rocky/RHEL: sysctl, SSH, auditd, rkhunter with a safe dnf hook.",
+    "security": "Antivirus, hardening, audits and security references.",
     "updates": "Full-system update routines per distro.",
+    "kernel-ml": "ELRepo mainline kernel on Rocky/RHEL: weekly updates and a pre-reboot check.",
     "utils": "Everyday helpers: VPN toggles, health report, templates.",
 }
 

@@ -94,13 +94,35 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 |---|---|
 | <a href="security/hardening/cachyos-hardening.sh"><code>cachyos-hardening.sh</code></a> | Hardening script to apply firewall, AppArmor, and sysctl security tweaks on CachyOS. |
 | <a href="security/hardening/fedora-kde-hardening.sh"><code>fedora-kde-hardening.sh</code></a> | Automated security hardening, kernel parameter tuning, and session protection script designed for Fedora KDE. |
+| <a href="security/hardening/lockdown-nfs-cockpit.sh"><code>lockdown-nfs-cockpit.sh</code></a> | Disables and masks the NFS server stack, and removes NFS, rpcbind and Cockpit from firewalld's public zone. |
 | <a href="security/hardening/mint-hardening.sh"><code>mint-hardening.sh</code></a> | Hardening script to disable unnecessary services, apply sysctl network/kernel protections, and enforce strict file permissions on Linux Mint. |
 
 
-### 📁 security/network-tools (Port scanner & OSI security reference)
+### 📁 security/lynis (Lynis audits, hardening & rkhunter for Rocky/RHEL)
 
 | File | Description |
 |---|---|
+| <a href="security/lynis/10-ssh-hardening.conf"><code>10-ssh-hardening.conf</code></a> | Installed by harden.sh to /etc/ssh/sshd_config.d/10-hardening.conf |
+| <a href="security/lynis/50-hardening.rules"><code>50-hardening.rules</code></a> | Installed by harden.sh (Lynis ACCT-9630) |
+| <a href="security/lynis/70-lynis-hardening.conf"><code>70-lynis-hardening.conf</code></a> | Installed by harden.sh (Lynis KRNL-6000 / KRNL-5820) |
+| <a href="security/lynis/90-nocore.conf"><code>90-nocore.conf</code></a> | Installed by harden.sh (Lynis KRNL-5820) |
+| <a href="security/lynis/coredump-disable.conf"><code>coredump-disable.conf</code></a> | Installed by harden.sh (Lynis KRNL-5820) |
+| <a href="security/lynis/custom.prf"><code>custom.prf</code></a> | Lynis profile overrides, installed by harden.sh to /etc/lynis/custom.prf |
+| <a href="security/lynis/harden.sh"><code>harden.sh</code></a> | Applies the common Lynis fixes on Rocky/RHEL: sysctl, no core dumps, SSH, auditd rules, rkhunter. |
+| <a href="security/lynis/install-dnf-hook.sh"><code>install-dnf-hook.sh</code></a> | Installs a dnf hook that safely refreshes rkhunter's baseline after every package update. |
+| <a href="security/lynis/install.sh"><code>install.sh</code></a> | Installs Lynis on Rocky/RHEL (EPEL), adds a weekly audit timer and runs the first audit. |
+| <a href="security/lynis/lynis-audit.service"><code>lynis-audit.service</code></a> | Lynis overwrites its report each run: keep a dated copy |
+| <a href="security/lynis/lynis-audit.timer"><code>lynis-audit.timer</code></a> |  |
+| <a href="security/lynis/rkhunter-after-dnf"><code>rkhunter-after-dnf</code></a> | After each dnf transaction, refreshes rkhunter's baseline only if RPM still verifies the tracked files. |
+| <a href="security/lynis/rkhunter.action"><code>rkhunter.action</code></a> | /etc/dnf/plugins/post-transaction-actions.d/rkhunter.action |
+| <a href="security/lynis/rkhunter.conf.local"><code>rkhunter.conf.local</code></a> | Installed by harden.sh: matches PermitRootLogin no in 10-ssh-hardening.conf |
+
+
+### 📁 security/network-tools (Port scanner, firewall audit & OSI security reference)
+
+| File | Description |
+|---|---|
+| <a href="security/network-tools/firewall-audit.sh"><code>firewall-audit.sh</code></a> | Read-only firewalld and sshd exposure report: active zones, policies, bound interfaces/sources, SSH listen and auth. |
 | <a href="security/network-tools/osi-security-overview.sh"><code>osi-security-overview.sh</code></a> | Custom reference utility that provides a breakdown of security at each OSI layer. |
 | <a href="security/network-tools/port-scanner.py"><code>port-scanner.py</code></a> | Educational multi-threaded TCP socket scanner (College Project) |
 
@@ -127,10 +149,20 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 | <a href="updates/update-ubuntu.sh"><code>update-ubuntu.sh</code></a> | Automated system update and maintenance script tailored for Ubuntu and Debian. |
 
 
+### 📁 updates/kernel-ml (ELRepo mainline kernel updates for Rocky/RHEL)
+
+| File | Description |
+|---|---|
+| <a href="updates/kernel-ml/install.sh"><code>install.sh</code></a> | Sets up ELRepo's mainline kernel (kernel-ml) on Rocky/RHEL with a weekly auto-update timer. |
+| <a href="updates/kernel-ml/kernel-ml-update.service"><code>kernel-ml-update.service</code></a> | Installed by install.sh: upgrades ELRepo kernel-ml packages (timer: weekly). |
+| <a href="updates/kernel-ml/kernel-ml-update.timer"><code>kernel-ml-update.timer</code></a> |  |
+| <a href="updates/kernel-ml/kernel-update.sh"><code>kernel-update.sh</code></a> | Installs the newest kernel-ml, then checks NVIDIA DKMS, kernel args and the default boot entry before you reboot. |
+
+
 ### 📁 utils (General standalone helper scripts)
 
 | File | Description |
-| --- | --- |
+|---|---|
 | <a href="utils/browser-import.py"><code>browser-import.py</code></a> | Merges Brave/Firefox bookmark exports into one linkding import file, turning folders into tags. |
 | <a href="utils/cockpit-vm-diag.sh"><code>cockpit-vm-diag.sh</code></a> | Read-only: why does Cockpit → Virtual machines hang with admin access? |
 | <a href="utils/create-script-template.sh"><code>create-script-template.sh</code></a> | Interactive generator that scaffolds a new, executable Bash script with standard headers and strict error handling flags. |

@@ -123,7 +123,7 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 | File | Description |
 |---|---|
 | <a href="updates/update-arch.sh"><code>update-arch.sh</code></a> | Automated system maintenance and update script for Arch Linux and CachyOS. |
-| <a href="updates/update-fedora.sh"><code>update-fedora.sh</code></a> | Automated system maintenance, backup, and upgrade script designed for Fedora KDE. |
+| <a href="updates/update-fedora.sh"><code>update-fedora.sh</code></a> | Automated system maintenance, backup, and upgrade script designed for Fedora . |
 | <a href="updates/update-mint.sh"><code>update-mint.sh</code></a> | Automated system update script for Debian/Mint handling APT, Flatpaks, and cleanups. |
 | <a href="updates/update-rocky.sh"><code>update-rocky.sh</code></a> | Full system update for Rocky Linux: dnf upgrade, kernel and firmware checks, reboot check. |
 | <a href="updates/update-ubuntu.sh"><code>update-ubuntu.sh</code></a> | Automated system update and maintenance script tailored for Ubuntu and Debian. |

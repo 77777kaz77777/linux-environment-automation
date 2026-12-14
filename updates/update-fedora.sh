@@ -1,5 +1,5 @@
 #!/bin/bash
-# Automated system maintenance, backup, and upgrade script designed for Fedora KDE.
+# Automated system maintenance, backup, and upgrade script designed for Fedora .
 
 # Exit immediately on unhandled error, unset variable, or piped command failure
 set -euo pipefail
@@ -26,7 +26,7 @@ if [ "$EUID" -ne 0 ]; then
   exit 1
 fi
 
-log_info "Starting Fedora KDE maintenance and update routine..."
+log_info "Starting Fedora  maintenance and update routine..."
 
 # -----------------------------------------------------------------
 # 2. Automated Pre-Update Btrfs Snapshot

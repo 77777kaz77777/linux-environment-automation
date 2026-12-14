@@ -1,5 +1,0 @@
-# /etc/dnf/plugins/post-transaction-actions.d/rkhunter.action
-# After any dnf transaction: verify rkhunter-tracked files against RPM, then --propupd.
-# Runs detached via systemd-run so dnf isn't held up by the ~3 min rkhunter check.
-# (Identical commands run once per transaction; extra calls just fail on the unit name.)
-*:any:/usr/bin/systemd-run --quiet --no-block --collect --unit=rkhunter-after-dnf /usr/local/sbin/rkhunter-after-dnf >/dev/null 2>&1 || true

@@ -55,7 +55,6 @@ FOLDER_DESCS = {
     "clamav": "ClamAV antivirus: setup, scheduled scans and signature updates.",
     "hardening": "Security hardening scripts for Fedora KDE, CachyOS, Linux Mint and Rocky servers.",
     "network-tools": "A threaded port scanner, a firewalld exposure audit and an OSI-layer security reference.",
-    "lynis": "Lynis audits and hardening for Rocky/RHEL: sysctl, SSH, auditd, rkhunter with a safe dnf hook.",
     "security": "Antivirus, hardening, audits and security references.",
     "updates": "Full-system update routines per distro.",
     "kernel-ml": "ELRepo mainline kernel on Rocky/RHEL: weekly updates and a pre-reboot check.",

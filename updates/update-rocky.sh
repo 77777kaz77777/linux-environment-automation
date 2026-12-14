@@ -69,6 +69,3 @@ else
   printf '\e[1;33mReboot recommended:\e[0m\n'
   dnf needs-restarting -r 2>/dev/null | sed -n '2,$p'
 fi
-
-echo
-echo "rkhunter baseline is handled by the dnf hook (/var/log/rkhunter/after-dnf.log)."

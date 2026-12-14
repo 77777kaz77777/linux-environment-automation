@@ -36,7 +36,6 @@ jobs:
               "maintenance": "Cleanup & debloat routines",
               "security/clamav": "ClamAV antivirus setup, scans & signatures",
               "security/hardening": "OS hardening scripts per distro",
-              "security/lynis": "Lynis audits, hardening & rkhunter for Rocky/RHEL",
               "security/network-tools": "Port scanner, firewall audit & OSI security reference",
               "tools": "Site generator & repository tooling",
               "security": "Antivirus & system defense utilities",

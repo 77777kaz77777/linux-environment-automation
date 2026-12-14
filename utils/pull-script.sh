@@ -1,51 +1,94 @@
 #!/usr/bin/env bash
-# Description: Interactively pulls and downloads an individual shell script from  a specified folder within the remote GitHub repository, then makes it executable.
+# Description: Interactively pulls a script from the remote GitHub repository (folders and scripts are listed live from the repo), then makes it executable.
 
-# Configuration
-REPO_OWNER="77777kaz77777"
-REPO_NAME="linux-environment-automation"
-BRANCH="main"
+set -euo pipefail
 
-# Available folders identified from repository layout
-VALID_FOLDERS=(
-  "configs"
-  "configs/setup-scripts"
-  "desktop-tweaks"
-  "maintenance"
-  "provisioning"
-  "security"
-  "security/clamav"
-  "security/hardening"
-  "security/network-tools"
-  "updates"
-  "utils"
-)
-echo "Select a folder to pull from:"
-select FOLDER in "${VALID_FOLDERS[@]}"; do
-  if [ -n "$FOLDER" ]; then
-    break
+# Configuration (override with environment variables)
+REPO_OWNER="${REPO_OWNER:-77777kaz77777}"
+REPO_NAME="${REPO_NAME:-linux-environment-automation}"
+BRANCH="${BRANCH:-main}"
+DEST_DIR="${DEST_DIR:-.}"
+
+API_URL="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/git/trees/${BRANCH}?recursive=1"
+RAW_BASE="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${BRANCH}"
+
+usage() {
+  echo "Usage: $(basename "$0") [folder/script.sh]"
+  echo "  No argument: pick a folder and script from menus."
+  echo "  With a path: download that file directly, e.g. utils/manage-vpn.sh"
+  echo "  Env: REPO_OWNER, REPO_NAME, BRANCH, DEST_DIR (default: current dir)"
+}
+
+download() {
+  local path="$1"
+  local name
+  name="$(basename "$path")"
+  mkdir -p "$DEST_DIR"
+  echo "Fetching ${path}..."
+  if curl -fsSL "${RAW_BASE}/${path}" -o "${DEST_DIR}/${name}"; then
+    chmod +x "${DEST_DIR}/${name}"
+    echo "Saved ${DEST_DIR}/${name} and made it executable."
   else
-    echo "Invalid selection. Please choose a valid number."
+    echo "Error: failed to download ${path}. Check the path and branch." >&2
+    exit 1
   fi
+}
+
+case "${1:-}" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  "") ;;
+  *)
+    download "$1"
+    exit 0
+    ;;
+esac
+
+command -v curl >/dev/null || {
+  echo "Error: curl is required." >&2
+  exit 1
+}
+
+# List every .sh/.py file in the repo, skipping hidden folders like .github
+echo "Listing scripts in ${REPO_OWNER}/${REPO_NAME} (${BRANCH})..."
+if ! tree_json="$(curl -fsSL "$API_URL")"; then
+  echo "Error: could not reach the GitHub API (rate limit or network)." >&2
+  echo "Tip: pass a path directly, e.g. $(basename "$0") utils/manage-vpn.sh" >&2
+  exit 1
+fi
+
+mapfile -t SCRIPTS < <(
+  grep -oE '"path": ?"[^"]+\.(sh|py)"' <<<"$tree_json" |
+    sed -E 's/"path": ?"([^"]+)"/\1/' |
+    grep -v '^\.' | grep '/' | sort
+)
+
+if [[ ${#SCRIPTS[@]} -eq 0 ]]; then
+  echo "Error: no scripts found in the repository." >&2
+  exit 1
+fi
+
+mapfile -t FOLDERS < <(printf '%s\n' "${SCRIPTS[@]}" | xargs -n1 dirname | sort -u)
+
+PS3="Folder number: "
+echo "Select a folder:"
+select FOLDER in "${FOLDERS[@]}"; do
+  [[ -n "${FOLDER:-}" ]] && break
+  echo "Invalid selection. Please choose a valid number."
 done
 
-read -rp "Enter the script name (e.g., create-script-template.sh): " SCRIPT
+CHOICES=()
+for s in "${SCRIPTS[@]}"; do
+  [[ "$(dirname "$s")" == "$FOLDER" ]] && CHOICES+=("$(basename "$s")")
+done
 
-if [ -z "$SCRIPT" ]; then
-  echo "Error: Script name cannot be empty."
-  exit 1
-fi
+PS3="Script number: "
+echo "Select a script from ${FOLDER}:"
+select SCRIPT in "${CHOICES[@]}"; do
+  [[ -n "${SCRIPT:-}" ]] && break
+  echo "Invalid selection. Please choose a valid number."
+done
 
-RAW_URL="https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${BRANCH}/${FOLDER}/${SCRIPT}"
-
-echo "Fetching ${SCRIPT} from ${FOLDER}..."
-curl -fLO "$RAW_URL"
-
-if [ $? -eq 0 ]; then
-  echo "Successfully downloaded ${SCRIPT}"
-  chmod +x "$SCRIPT"
-  echo "Made ${SCRIPT} executable."
-else
-  echo "Error: Failed to download file. Please check the script name."
-  exit 1
-fi
+download "${FOLDER}/${SCRIPT}"

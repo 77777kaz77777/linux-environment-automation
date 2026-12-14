@@ -1,2 +1,0 @@
-# Installed by harden.sh: matches PermitRootLogin no in 10-ssh-hardening.conf
-ALLOW_SSH_ROOT_USER=no

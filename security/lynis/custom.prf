@@ -1,8 +1,0 @@
-# Lynis profile overrides, installed by harden.sh to /etc/lynis/custom.prf
-# Sysctl values left alone on purpose (see 70-lynis-hardening.conf):
-skip-test=KRNL-6000:kernel.modules_disabled
-skip-test=KRNL-6000:kernel.sysrq
-skip-test=KRNL-6000:kernel.unprivileged_bpf_disabled
-# Single nameserver on purpose: when only the local router resolves your LAN names,
-# a public backup resolver would make those names fail. Remove this line if that's not you.
-skip-test=NETW-2705

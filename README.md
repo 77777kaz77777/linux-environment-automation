@@ -91,25 +91,6 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 | <a href="security/hardening/lockdown-nfs-cockpit.sh"><code>lockdown-nfs-cockpit.sh</code></a> | Disables and masks the NFS server stack, and removes NFS, rpcbind and Cockpit from firewalld's public zone. |
 | <a href="security/hardening/mint-hardening.sh"><code>mint-hardening.sh</code></a> | Hardening script to disable unnecessary services, apply sysctl network/kernel protections, and enforce strict file permissions on Linux Mint. |
 
-### 📁 security/lynis (Lynis audits, hardening & rkhunter for Rocky/RHEL)
-
-| File | Description |
-| --- | --- |
-| <a href="security/lynis/10-ssh-hardening.conf"><code>10-ssh-hardening.conf</code></a> | Installed by harden.sh to /etc/ssh/sshd_config.d/10-hardening.conf |
-| <a href="security/lynis/50-hardening.rules"><code>50-hardening.rules</code></a> | Installed by harden.sh (Lynis ACCT-9630) |
-| <a href="security/lynis/70-lynis-hardening.conf"><code>70-lynis-hardening.conf</code></a> | Installed by harden.sh (Lynis KRNL-6000 / KRNL-5820) |
-| <a href="security/lynis/90-nocore.conf"><code>90-nocore.conf</code></a> | Installed by harden.sh (Lynis KRNL-5820) |
-| <a href="security/lynis/coredump-disable.conf"><code>coredump-disable.conf</code></a> | Installed by harden.sh (Lynis KRNL-5820) |
-| <a href="security/lynis/custom.prf"><code>custom.prf</code></a> | Lynis profile overrides, installed by harden.sh to /etc/lynis/custom.prf |
-| <a href="security/lynis/harden.sh"><code>harden.sh</code></a> | Applies the common Lynis fixes on Rocky/RHEL: sysctl, no core dumps, SSH, auditd rules, rkhunter. |
-| <a href="security/lynis/install-dnf-hook.sh"><code>install-dnf-hook.sh</code></a> | Installs a dnf hook that safely refreshes rkhunter's baseline after every package update. |
-| <a href="security/lynis/install.sh"><code>install.sh</code></a> | Installs Lynis on Rocky/RHEL (EPEL), adds a weekly audit timer and runs the first audit. |
-| <a href="security/lynis/lynis-audit.service"><code>lynis-audit.service</code></a> | Lynis overwrites its report each run: keep a dated copy |
-| <a href="security/lynis/lynis-audit.timer"><code>lynis-audit.timer</code></a> | |
-| <a href="security/lynis/rkhunter-after-dnf"><code>rkhunter-after-dnf</code></a> | After each dnf transaction, refreshes rkhunter's baseline only if RPM still verifies the tracked files. |
-| <a href="security/lynis/rkhunter.action"><code>rkhunter.action</code></a> | /etc/dnf/plugins/post-transaction-actions.d/rkhunter.action |
-| <a href="security/lynis/rkhunter.conf.local"><code>rkhunter.conf.local</code></a> | Installed by harden.sh: matches PermitRootLogin no in 10-ssh-hardening.conf |
-
 ### 📁 security/network-tools (Port scanner, firewall audit & OSI security reference)
 
 | File | Description |

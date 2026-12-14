@@ -51,7 +51,8 @@ done
 # ------------------------------------------------------------------------------
 log_info "Applying kernel and network hardening parameters..."
 
-SYSCTL_CONF="/etc/sysctl.d/99-lynis-hardening.conf"
+SYSCTL_CONF="/etc/sysctl.d/99-hardening.conf"
+rm -f /etc/sysctl.d/99-lynis-hardening.conf # old name of this file
 
 cat <<'EOF' >"${SYSCTL_CONF}"
 # ----------------------------------------------------

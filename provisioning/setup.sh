@@ -242,9 +242,9 @@ CHOICES=$(whiptail --title "Linux Workstation Bootstrap" \
   --backtitle "Distro: ${DISTRO^^} ${OS_VERSION} | Desktop: ${DE^^} | User: $REAL_USER | Packages: $PKG_MGR" \
   --checklist "Choose what to set up (space toggles, enter confirms):" 20 86 7 \
   "PREREQS" "Prerequisites, DNF tuning and third-party repositories" ON \
-  "CORE" "Core apps (Brave, Firefox, Sublime, Podman, btop, VLC, ...)" ON \
+  "CORE" "Core apps (Brave, Firefox, Zed, Podman, btop, VLC, ...)" ON \
   "DEBLOAT" "Remove preinstalled apps you don't use" ON \
-  "FLATPAKS" "Flatpaks (LM Studio, Podman Desktop, Zenmap, Trayscale)" ON \
+  "FLATPAKS" "Flatpaks (LM Studio, Collabora Office, Warehouse, Eloquent, ...)" ON \
   "GITHUB" "Install scripts from linux-environment-automation" ON \
   "TERM" "Shell aliases, Konsole and Alacritty themes" ON \
   "DESKTOP" "KDE wallpaper from the wallpapers repo" "$DESKTOP_DEFAULT" \
@@ -296,12 +296,9 @@ if selected PREREQS; then
     add_dnf_repo brave-browser \
       https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo \
       https://brave-browser-rpm-release.s3.brave.com/brave-core.asc
-    add_dnf_repo sublime-text \
-      https://download.sublimetext.com/rpm/stable/x86_64/sublime-text.repo \
-      https://download.sublimetext.com/sublimehq-pub.gpg
     add_dnf_repo tailscale "$TS_REPO"
   else
-    skip "Arch: Brave and Sublime Text are AUR-only, so they are skipped in CORE below"
+    skip "Arch: Brave is AUR-only, so it is skipped in CORE below (no AUR packages are used)"
   fi
 fi
 
@@ -312,10 +309,25 @@ if selected CORE; then
   info "Installing core apps..."
   CORE_PKGS=(firefox podman btop vlc nmap fastfetch tailscale alacritty dolphin)
   if [[ "$PKG_MGR" != "pacman" ]]; then
-    CORE_PKGS=(brave-origin sublime-text "${CORE_PKGS[@]}")
+    CORE_PKGS=(brave-origin "${CORE_PKGS[@]}")
+  else
+    # Zed is in Arch's official 'extra' repository (not the AUR)
+    CORE_PKGS+=(zed)
   fi
-  [[ "$DE" == "kde" ]] && CORE_PKGS+=(spectacle)
   install_packages "${CORE_PKGS[@]}"
+
+  # Zed on Fedora/RHEL: not in the distro repos, so use Zed's official installer
+  # (zed.dev). It installs for your user into ~/.local and needs a Vulkan-capable GPU.
+  if [[ "$PKG_MGR" != "pacman" ]]; then
+    if [[ -x "$REAL_HOME/.local/bin/zed" ]]; then
+      skip "Zed already installed"
+    elif as_user bash -c 'set -e; t=$(mktemp); trap "rm -f \"$t\"" EXIT
+        curl -fsSL -o "$t" https://zed.dev/install.sh; sh "$t"' >>"$LOG_FILE" 2>&1; then
+      ok "Zed installed from zed.dev (in ~/.local/bin)"
+    else
+      fail "Could not install Zed from zed.dev (see $LOG_FILE)"
+    fi
+  fi
 
   if pkg_installed tailscale; then
     systemctl enable --now tailscaled >>"$LOG_FILE" 2>&1 && ok "tailscaled enabled (run 'sudo tailscale up' to log in)"
@@ -371,8 +383,10 @@ if selected FLATPAKS; then
   if require_cmd flatpak; then
     flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >>"$LOG_FILE" 2>&1 || true
 
-    FLATPAK_NAMES=("LM Studio" "Podman Desktop" "Zenmap" "Trayscale")
-    FLATPAK_IDS=(ai.lmstudio.lm-studio io.podman_desktop.PodmanDesktop org.nmap.Zenmap dev.deedles.Trayscale)
+    FLATPAK_NAMES=("LM Studio" "Podman Desktop" "Zenmap" "Trayscale"
+      "Eloquent" "Switcheroo" "Warehouse" "Collabora Office")
+    FLATPAK_IDS=(ai.lmstudio.lm-studio io.podman_desktop.PodmanDesktop org.nmap.Zenmap dev.deedles.Trayscale
+      re.sonny.Eloquent io.gitlab.adhami3310.Converter io.github.flattool.Warehouse com.collaboraoffice.Office)
     for i in "${!FLATPAK_IDS[@]}"; do
       name="${FLATPAK_NAMES[$i]}" id="${FLATPAK_IDS[$i]}"
       if flatpak info --system "$id" &>/dev/null; then

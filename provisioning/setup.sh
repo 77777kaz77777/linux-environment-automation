@@ -643,6 +643,13 @@ if selected CORE; then
     CORE_PKGS+=(zed)
   fi
   [[ "$DE" == "kde" ]] && CORE_PKGS+=(dolphin)
+  # Alacritty isn't packaged for every RHEL-family release (not in EPEL 10): skip it there
+  if [[ $IS_EL -eq 1 && $DRY_RUN -eq 0 ]] && ! pkg_installed alacritty && ! pkg_available alacritty; then
+    skip "Alacritty isn't packaged for ${DISTRO^^} ${OS_VERSION} (EPEL/RPM Fusion); skipped"
+    KEEP=()
+    for pkg in "${CORE_PKGS[@]}"; do [[ "$pkg" == "alacritty" ]] || KEEP+=("$pkg"); done
+    CORE_PKGS=("${KEEP[@]}")
+  fi
   install_packages "${CORE_PKGS[@]}"
 
   # Zed on Fedora/RHEL: not in the distro repos, so use Zed's official installer

@@ -37,12 +37,19 @@ jobs:
           - name: Fedora
             image: fedora:latest
             prep: dnf install -y --refresh git sudo shadow-utils procps-ng
+            user_shell: /bin/bash
           - name: Rocky Linux 10
             image: rockylinux/rockylinux:10
             prep: dnf install -y git sudo shadow-utils procps-ng
+            user_shell: /bin/bash
           - name: Arch Linux
             image: archlinux:latest
             prep: pacman -Syu --noconfirm --needed git sudo
+            user_shell: /bin/bash
+          - name: CachyOS
+            image: cachyos/cachyos:latest
+            prep: pacman -Syu --noconfirm --needed git sudo fish
+            user_shell: /usr/bin/fish
     container:
       image: ${{ matrix.image }}
     steps:
@@ -52,7 +59,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Create a test user
-        run: useradd -m tester
+        run: useradd -m -s "${{ matrix.user_shell }}" tester
 
       - name: --help
         run: bash provisioning/setup.sh --help
@@ -63,11 +70,21 @@ jobs:
       - name: Dry run without sudo
         run: sudo -u tester bash provisioning/setup.sh --yes --dry-run --only CORE,FLATPAKS,TERM
 
-      - name: Real run (PREREQS, CORE)
-        run: bash provisioning/setup.sh --yes --only PREREQS,CORE --user tester
+      - name: Real run (PREREQS, CORE, TERM)
+        run: bash provisioning/setup.sh --yes --only PREREQS,CORE,TERM --user tester
 
       - name: Re-run (everything should already be done)
-        run: bash provisioning/setup.sh --yes --only PREREQS,CORE --user tester
+        run: bash provisioning/setup.sh --yes --only PREREQS,CORE,TERM --user tester
+
+      - name: Check shell aliases and terminal config
+        run: |
+          test -f /home/tester/.bashrc.d/workstation-aliases.sh
+          test -f /home/tester/.config/alacritty/alacritty.toml
+          if command -v fish >/dev/null; then
+            test -f /home/tester/.config/fish/conf.d/workstation-aliases.fish
+            sudo -u tester fish -c 'functions -q u'
+          fi
+          sudo -u tester fc-list | grep -i 'JetBrainsMono Nerd Font' >/dev/null
 
       - name: Show the setup log
         if: always()

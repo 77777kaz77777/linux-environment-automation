@@ -234,6 +234,11 @@ IS_EL=0
 case "$DISTRO" in
   rhel | centos | rocky | almalinux) IS_EL=1 ;;
 esac
+IS_CACHYOS=0
+[[ "$DISTRO" == "cachyos" ]] && IS_CACHYOS=1
+
+# The user's login shell (CachyOS defaults to fish), so aliases go where they're loaded
+USER_SHELL=$(basename "$(getent passwd "$REAL_USER" | cut -d: -f7)")
 
 DE="generic"
 if pgrep -x plasmashell >/dev/null || pgrep -x kwin_wayland >/dev/null || pgrep -x kwin_x11 >/dev/null; then
@@ -489,6 +494,12 @@ enable_el_repos() {
 # v1 folder is read as a key and can break loading the whole config.
 COSMIC_BACKUP_DIR="$REAL_HOME/.config/cosmic-setup-backups/$(date +%Y%m%d-%H%M%S)"
 
+# True if JetBrainsMono Nerd Font is installed (user folder or a system package)
+nerd_font_present() {
+  [[ -d "$REAL_HOME/.local/share/fonts/JetBrainsMono" ]] && return 0
+  command -v fc-list &>/dev/null && grep -qi 'JetBrainsMono Nerd Font' < <(fc-list 2>/dev/null)
+}
+
 # cosmic_set ID KEY VALUE
 cosmic_set() {
   local id="$1" key="$2" value="$3"
@@ -624,7 +635,8 @@ fi
 if selected PREREQS; then
   info "Installing prerequisites..."
   if [[ "$PKG_MGR" == "pacman" ]]; then
-    install_packages curl flatpak go git wget unzip fontconfig
+    # pacman-contrib provides paccache, which the update-arch.sh cache cleanup uses
+    install_packages curl flatpak go git wget unzip fontconfig pacman-contrib
   else
     install_packages curl flatpak golang git wget unzip fontconfig
   fi
@@ -663,7 +675,11 @@ if selected PREREQS; then
       fi
     fi
   else
-    skip "Arch: Brave is AUR-only, so it is skipped in CORE below (no AUR packages are used)"
+    if [[ $IS_CACHYOS -eq 1 ]]; then
+      skip "CachyOS: Brave is skipped in CORE below (CachyOS's brave-bin is rebuilt from the AUR, and no AUR packages are used)"
+    else
+      skip "Arch: Brave is AUR-only, so it is skipped in CORE below (no AUR packages are used)"
+    fi
   fi
 fi
 
@@ -891,9 +907,14 @@ if selected TERM; then
   if [[ $DRY_RUN -eq 1 ]]; then
     would "write ~/.bashrc.d/workstation-aliases.sh for $REAL_USER"
     grep -qs 'bashrc\.d' "$BASHRC" || would "add a ~/.bashrc.d loader to ~/.bashrc (with a backup)"
+    command -v fish &>/dev/null && would "write ~/.config/fish/conf.d/workstation-aliases.fish"
+    [[ "$USER_SHELL" == "zsh" ]] && would "write ~/.zshrc.d/workstation-aliases.zsh and load it from ~/.zshrc"
     { [[ "$DE" == "kde" ]] || command -v konsole &>/dev/null; } && would "apply the PureWhiteOnBlack Konsole scheme to every profile"
-    [[ -d "$REAL_HOME/.local/share/fonts/JetBrainsMono" ]] ||
+    if [[ "$PKG_MGR" == "pacman" ]]; then
+      install_packages ttf-jetbrains-mono-nerd
+    elif ! nerd_font_present; then
       would "download JetBrainsMono Nerd Font $NERD_FONTS_VERSION (checksum verified)"
+    fi
     would "write ~/.config/alacritty/alacritty.toml (existing one backed up)"
     if command -v cosmic-term &>/dev/null; then
       would "set COSMIC Terminal to JetBrainsMono Nerd Font and the dark theme"
@@ -936,6 +957,47 @@ EOF
     fi
     ok "Aliases installed to ~/.bashrc.d/workstation-aliases.sh"
 
+    # fish (CachyOS's default shell): conf.d files load automatically. Only the
+    # shortcuts are added; CachyOS's own fish config already sets ls/ll/la (with eza)
+    # and the prompt, and loads after conf.d, so those would be overridden anyway.
+    if command -v fish &>/dev/null; then
+      as_user mkdir -p "$REAL_HOME/.config/fish/conf.d"
+      cat >"$REAL_HOME/.config/fish/conf.d/workstation-aliases.fish" <<'EOF'
+# Added by linux-environment-automation provisioning/setup.sh
+alias c='clear'
+alias u='sudo update'
+alias g='ssh -T git@github.com'
+alias s='sudo shutdown now'
+EOF
+      chown "$REAL_USER:$REAL_GROUP" "$REAL_HOME/.config/fish/conf.d/workstation-aliases.fish"
+      ok "fish aliases installed to ~/.config/fish/conf.d/workstation-aliases.fish"
+    fi
+
+    # zsh (if it's your login shell): same shortcuts, loaded from ~/.zshrc
+    if [[ "$USER_SHELL" == "zsh" ]]; then
+      ZSHRC="$REAL_HOME/.zshrc"
+      as_user mkdir -p "$REAL_HOME/.zshrc.d"
+      cat >"$REAL_HOME/.zshrc.d/workstation-aliases.zsh" <<'EOF'
+# Added by linux-environment-automation provisioning/setup.sh
+alias c='clear'
+alias u='sudo update'
+alias g='ssh -T git@github.com'
+alias s='sudo shutdown now'
+EOF
+      chown "$REAL_USER:$REAL_GROUP" "$REAL_HOME/.zshrc.d/workstation-aliases.zsh"
+      if ! grep -qs 'zshrc\.d' "$ZSHRC"; then
+        [[ -f "$ZSHRC" ]] && cp -a "$ZSHRC" "$ZSHRC.bak-$(date +%Y%m%d-%H%M%S)"
+        cat >>"$ZSHRC" <<'EOF'
+
+# Load extra shell config from ~/.zshrc.d (added by setup.sh)
+for rc in ~/.zshrc.d/*.zsh(N); do . "$rc"; done
+unset rc
+EOF
+        chown "$REAL_USER:$REAL_GROUP" "$ZSHRC"
+      fi
+      ok "zsh aliases installed to ~/.zshrc.d/workstation-aliases.zsh"
+    fi
+
     # Konsole: white-on-black scheme, applied to every existing profile (or a new default one)
     if [[ "$DE" == "kde" ]] || command -v konsole &>/dev/null; then
       if as_user bash -s >>"$LOG_FILE" 2>&1 <<'EOF'; then
@@ -976,12 +1038,21 @@ EOF
       fi
     fi
 
-    # Alacritty: JetBrainsMono Nerd Font (pinned release, checksum checked) + config
-    # (existing config is backed up)
-    if as_user env NF_VERSION="$NERD_FONTS_VERSION" bash -s >>"$LOG_FILE" 2>&1 <<'EOF'; then
+    # JetBrainsMono Nerd Font: from the official Arch repo on pacman systems (signed,
+    # updated with the system); elsewhere downloaded from the pinned Nerd Fonts release
+    # with its checksum checked. Then the Alacritty config (existing one backed up).
+    SKIP_FONT_DOWNLOAD=0
+    if [[ "$PKG_MGR" == "pacman" ]]; then
+      install_packages ttf-jetbrains-mono-nerd
+      SKIP_FONT_DOWNLOAD=1
+    elif nerd_font_present; then
+      SKIP_FONT_DOWNLOAD=1
+    fi
+    if as_user env NF_VERSION="$NERD_FONTS_VERSION" SKIP_FONT_DOWNLOAD="$SKIP_FONT_DOWNLOAD" \
+      bash -s >>"$LOG_FILE" 2>&1 <<'EOF'; then
 set -e
 font_dir="$HOME/.local/share/fonts/JetBrainsMono"
-if [ ! -d "$font_dir" ]; then
+if [ "$SKIP_FONT_DOWNLOAD" != 1 ] && [ ! -d "$font_dir" ]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   base="https://github.com/ryanoasis/nerd-fonts/releases/download/$NF_VERSION"
@@ -1027,7 +1098,7 @@ EOF
 
     # COSMIC Terminal: same Nerd Font (if it was installed above) and always-dark theme
     if command -v cosmic-term &>/dev/null; then
-      if [[ -d "$REAL_HOME/.local/share/fonts/JetBrainsMono" ]]; then
+      if nerd_font_present; then
         cosmic_set com.system76.CosmicTerm font_name '"JetBrainsMono Nerd Font"' ||
           fail "Could not set the COSMIC Terminal font"
       fi

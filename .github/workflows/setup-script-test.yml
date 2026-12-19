@@ -84,7 +84,7 @@ jobs:
             test -f /home/tester/.config/fish/conf.d/workstation-aliases.fish
             sudo -u tester fish -c 'functions -q u'
           fi
-          fc-list | grep -i 'JetBrainsMono Nerd Font' >/dev/null
+          sudo -u tester fc-list | grep -i 'JetBrainsMono Nerd Font' >/dev/null
 
       - name: Show the setup log
         if: always()

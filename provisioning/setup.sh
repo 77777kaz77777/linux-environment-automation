@@ -100,8 +100,12 @@ if [[ "$EUID" -ne 0 && $DRY_RUN -eq 0 ]]; then
   exit 1
 fi
 
-REAL_USER="${TARGET_USER:-${SUDO_USER:-}}"
-[[ -z "$REAL_USER" && "$EUID" -ne 0 ]] && REAL_USER=$(id -un)
+# As root, the target is the user who ran sudo; without root (dry run) it is yourself
+if [[ "$EUID" -eq 0 ]]; then
+  REAL_USER="${TARGET_USER:-${SUDO_USER:-}}"
+else
+  REAL_USER="${TARGET_USER:-$(id -un)}"
+fi
 if [[ -z "$REAL_USER" || "$REAL_USER" == "root" ]]; then
   echo "Run this with sudo from your normal user account (not as root directly),"
   echo "or name the user with --user NAME, so your shell, terminal and desktop"

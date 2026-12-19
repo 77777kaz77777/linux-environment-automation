@@ -1,21 +1,143 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Automated Linux workstation bootstrap: toolstack, repositories, debloat, scripts, terminal and desktop setup.
 # Supports Fedora / RHEL-family (dnf, dnf5) and Arch-family (pacman) systems. Run with sudo.
-set -uo pipefail
+#
+# No `set -e` on purpose: each step records its own failures and the script carries on,
+# then prints a summary. The ERR trap below logs the line number of every failed command.
+set -Euo pipefail
 
 # -----------------------------------------------------------------------------
-# Constants
+# Constants (the repo URLs can be overridden from the environment)
 # -----------------------------------------------------------------------------
-REPO_URL="https://github.com/77777kaz77777/linux-environment-automation.git"
-WALLPAPER_REPO_URL="https://github.com/77777kaz77777/wallpapers.git"
+REPO_URL="${REPO_URL:-https://github.com/77777kaz77777/linux-environment-automation.git}"
+WALLPAPER_REPO_URL="${WALLPAPER_REPO_URL:-https://github.com/77777kaz77777/wallpapers.git}"
 INSTALL_DIR="/usr/local/bin"
-LOG_FILE="/var/log/workstation-setup-$(date +%Y%m%d-%H%M%S).log"
+NERD_FONTS_VERSION="v3.5.1"
+ALL_STEPS=(PREREQS CORE DEBLOAT FLATPAKS GITHUB TERM DESKTOP)
+
+# -----------------------------------------------------------------------------
+# Options
+# -----------------------------------------------------------------------------
+DRY_RUN=0
+ASSUME_YES=0
+ONLY=""
+TARGET_USER=""
+
+usage() {
+  cat <<EOF
+Usage: sudo bash $(basename "$0") [options]
+
+Sets up a Fedora / RHEL-family / Arch-family workstation. With no options it shows a menu.
+
+Options:
+  -y, --yes          Don't show menus or questions; use the default choices
+                     (and remove the debloat list without asking)
+      --only STEPS   Run only these steps, comma-separated, no step menu:
+                     ${ALL_STEPS[*]}
+  -n, --dry-run      Show what would be done, change nothing (works without sudo)
+      --user NAME    Set up this user's home folder (default: the user who ran sudo)
+  -h, --help         Show this help
+
+Examples:
+  sudo bash $(basename "$0")
+  sudo bash $(basename "$0") --only CORE,FLATPAKS
+  bash $(basename "$0") --dry-run --yes
+EOF
+}
+
+while (($# > 0)); do
+  case "$1" in
+    -y | --yes) ASSUME_YES=1 ;;
+    -n | --dry-run) DRY_RUN=1 ;;
+    --only)
+      [[ $# -ge 2 ]] || {
+        echo "--only needs a list of steps" >&2
+        exit 2
+      }
+      ONLY="$2"
+      shift
+      ;;
+    --only=*) ONLY="${1#*=}" ;;
+    --user)
+      [[ $# -ge 2 ]] || {
+        echo "--user needs a user name" >&2
+        exit 2
+      }
+      TARGET_USER="$2"
+      shift
+      ;;
+    --user=*) TARGET_USER="${1#*=}" ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+if [[ -n "$ONLY" ]]; then
+  ONLY="${ONLY^^}"
+  IFS=',' read -ra ONLY_LIST <<<"$ONLY"
+  for s in "${ONLY_LIST[@]}"; do
+    if [[ " ${ALL_STEPS[*]} " != *" $s "* ]]; then
+      echo "Unknown step in --only: '$s' (valid: ${ALL_STEPS[*]})" >&2
+      exit 2
+    fi
+  done
+fi
+
+# -----------------------------------------------------------------------------
+# Pre-flight checks
+# -----------------------------------------------------------------------------
+if [[ "$EUID" -ne 0 && $DRY_RUN -eq 0 ]]; then
+  echo "This script must be run as root. Re-run it with: sudo bash $0"
+  echo "(Or preview it without changes: bash $0 --dry-run)"
+  exit 1
+fi
+
+REAL_USER="${TARGET_USER:-${SUDO_USER:-}}"
+[[ -z "$REAL_USER" && "$EUID" -ne 0 ]] && REAL_USER=$(id -un)
+if [[ -z "$REAL_USER" || "$REAL_USER" == "root" ]]; then
+  echo "Run this with sudo from your normal user account (not as root directly),"
+  echo "or name the user with --user NAME, so your shell, terminal and desktop"
+  echo "settings go to the right home folder."
+  exit 1
+fi
+if ! getent passwd "$REAL_USER" >/dev/null; then
+  echo "User '$REAL_USER' does not exist."
+  exit 1
+fi
+REAL_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
+REAL_GROUP=$(id -gn "$REAL_USER")
+if [[ -z "$REAL_HOME" || ! -d "$REAL_HOME" ]]; then
+  echo "Could not find the home folder for user '$REAL_USER'."
+  exit 1
+fi
+
+# Log to /var/log when root, otherwise (dry run without sudo) to a temp file
+if [[ "$EUID" -eq 0 ]]; then
+  LOG_FILE="/var/log/workstation-setup-$(date +%Y%m%d-%H%M%S).log"
+  LOCK_DIR="/run/workstation-setup.lock"
+else
+  LOG_FILE=$(mktemp "${TMPDIR:-/tmp}/workstation-setup-XXXXXX.log")
+  LOCK_DIR="${TMPDIR:-/tmp}/workstation-setup-$EUID.lock"
+fi
+echo "=== Workstation setup log: $(date) ===" >"$LOG_FILE"
+
+# fd 5 is the screen, so dry-run messages show even when a command's output goes to the log
+exec 5>&1
 
 # -----------------------------------------------------------------------------
 # Logging, cleanup and result tracking
 # -----------------------------------------------------------------------------
 FAILURES=()
 TMP_DIRS=()
+LOCK_HELD=0
 
 log() { echo -e "$1" | tee -a "$LOG_FILE"; }
 ok() { log "[✔] $1"; }
@@ -26,10 +148,23 @@ fail() {
   log "[✘] $1"
   FAILURES+=("$1")
 }
+# Report what a dry run would do (always shown on screen, also logged)
+would() {
+  echo "[~] would: $*" >&5
+  echo "[~] would: $*" >>"$LOG_FILE"
+}
 
+# shellcheck disable=SC2329 # called from the ERR trap
+on_err() {
+  echo "[debug] line $1 exited $2: $3" >>"$LOG_FILE"
+}
+trap 'on_err "$LINENO" "$?" "$BASH_COMMAND"' ERR
+
+# shellcheck disable=SC2329 # called from the EXIT trap
 cleanup() {
   local d
   for d in "${TMP_DIRS[@]}"; do rm -rf "$d"; done
+  if [[ $LOCK_HELD -eq 1 ]]; then rm -rf "$LOCK_DIR"; fi
 }
 trap cleanup EXIT
 
@@ -41,31 +176,41 @@ make_tmp_dir() {
   printf -v "$1" '%s' "$d"
 }
 
-# -----------------------------------------------------------------------------
-# Pre-flight checks
-# -----------------------------------------------------------------------------
-if [[ "$EUID" -ne 0 ]]; then
-  echo "This script must be run as root. Re-run it with: sudo bash $0"
-  exit 1
-fi
-
-REAL_USER="${SUDO_USER:-}"
-if [[ -z "$REAL_USER" || "$REAL_USER" == "root" ]]; then
-  echo "Run this with sudo from your normal user account (not as root directly),"
-  echo "so your shell, terminal and desktop settings go to the right home folder."
-  exit 1
-fi
-REAL_HOME=$(getent passwd "$REAL_USER" | cut -d: -f6)
-REAL_GROUP=$(id -gn "$REAL_USER")
-if [[ -z "$REAL_HOME" || ! -d "$REAL_HOME" ]]; then
-  echo "Could not find the home folder for user '$REAL_USER'."
-  exit 1
-fi
-
-echo "=== Workstation setup log: $(date) ===" >"$LOG_FILE"
+# Run a command, or only report it in a dry run
+run() {
+  if [[ $DRY_RUN -eq 1 ]]; then
+    would "$*"
+    return 0
+  fi
+  "$@"
+}
 
 # Run a command as the real (non-root) user, with their HOME
-as_user() { sudo -u "$REAL_USER" -H "$@"; }
+as_user() {
+  if [[ "$EUID" -eq 0 ]]; then
+    sudo -u "$REAL_USER" -H "$@"
+  else
+    "$@"
+  fi
+}
+
+# -----------------------------------------------------------------------------
+# Lock: only one copy at a time (a lock left by a killed run is taken over)
+# -----------------------------------------------------------------------------
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  OLD_PID=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+  if [[ -n "$OLD_PID" ]] && kill -0 "$OLD_PID" 2>/dev/null; then
+    echo "Another copy of this script is already running (PID $OLD_PID)."
+    exit 1
+  fi
+  rm -rf "$LOCK_DIR"
+  mkdir "$LOCK_DIR" || {
+    echo "Could not create the lock $LOCK_DIR"
+    exit 1
+  }
+fi
+LOCK_HELD=1
+echo $$ >"$LOCK_DIR/pid"
 
 # -----------------------------------------------------------------------------
 # System detection
@@ -80,6 +225,11 @@ if [[ -f /etc/os-release ]]; then
   DISTRO_LIKE="${ID_LIKE:-}"
   OS_VERSION="${VERSION_ID%%.*}"
 fi
+
+IS_EL=0
+case "$DISTRO" in
+  rhel | centos | rocky | almalinux) IS_EL=1 ;;
+esac
 
 DE="generic"
 if pgrep -x plasmashell >/dev/null || pgrep -x kwin_wayland >/dev/null || pgrep -x kwin_x11 >/dev/null; then
@@ -110,9 +260,32 @@ else
 fi
 
 # -----------------------------------------------------------------------------
+# Network check
+# -----------------------------------------------------------------------------
+net_ok() {
+  if command -v curl &>/dev/null; then
+    curl -fsS --max-time 15 -o /dev/null https://github.com
+  else
+    getent hosts github.com >/dev/null
+  fi
+}
+if ! net_ok; then
+  if [[ $DRY_RUN -eq 1 ]]; then
+    warn "No network access to github.com; the dry run may list packages as not found."
+  else
+    echo "No network access (could not reach github.com). Connect and re-run."
+    exit 1
+  fi
+fi
+
+# -----------------------------------------------------------------------------
 # Package helpers
 # -----------------------------------------------------------------------------
 pkg_install() {
+  if [[ $DRY_RUN -eq 1 ]]; then
+    would "install $*"
+    return 0
+  fi
   case "$PKG_MGR" in
     dnf5) dnf5 install -y "$@" ;;
     dnf) dnf install -y "$@" ;;
@@ -121,6 +294,10 @@ pkg_install() {
 }
 
 pkg_remove() {
+  if [[ $DRY_RUN -eq 1 ]]; then
+    would "remove $*"
+    return 0
+  fi
   case "$PKG_MGR" in
     dnf5) dnf5 remove -y "$@" ;;
     dnf) dnf remove -y "$@" ;;
@@ -152,6 +329,10 @@ install_packages() {
       skip "$pkg already installed"
     elif pkg_available "$pkg"; then
       to_install+=("$pkg")
+    elif [[ $DRY_RUN -eq 1 ]]; then
+      # Repos this run would add (Brave, Tailscale, EPEL, ...) aren't added in a dry run
+      warn "$pkg not found in the repos configured now (it may come from a repo this run would add)"
+      to_install+=("$pkg")
     else
       fail "$pkg is not available in the configured repositories"
     fi
@@ -159,7 +340,7 @@ install_packages() {
   [[ ${#to_install[@]} -eq 0 ]] && return 0
 
   if pkg_install "${to_install[@]}" >>"$LOG_FILE" 2>&1; then
-    ok "Installed: ${to_install[*]}"
+    [[ $DRY_RUN -eq 1 ]] || ok "Installed: ${to_install[*]}"
     return 0
   fi
   warn "Batch install failed; retrying packages one at a time..."
@@ -176,6 +357,10 @@ install_packages() {
 require_cmd() {
   local cmd="$1" pkg="${2:-$1}"
   command -v "$cmd" &>/dev/null && return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    would "install $pkg (needed for this step)"
+    return 0
+  fi
   info "Installing $pkg (needed for this step)..."
   pkg_install "$pkg" >>"$LOG_FILE" 2>&1 && command -v "$cmd" &>/dev/null
 }
@@ -183,6 +368,10 @@ require_cmd() {
 # Set key=value inside the [main] section of an INI file, keeping everything else.
 set_ini_main_key() {
   local file="$1" key="$2" value="$3"
+  if [[ $DRY_RUN -eq 1 ]]; then
+    would "set $key=$value in $file"
+    return 0
+  fi
   [[ -f "$file" ]] || printf '[main]\n' >"$file"
   grep -q '^\[main\]' "$file" || sed -i '1i [main]' "$file"
   if awk -v k="$key" '
@@ -205,6 +394,10 @@ add_dnf_repo() {
     skip "$name repository already configured"
     return 0
   fi
+  if [[ $DRY_RUN -eq 1 ]]; then
+    would "add the $name repository ($repo_url)"
+    return 0
+  fi
   if [[ -n "$key_url" ]] && ! rpm --import "$key_url" >>"$LOG_FILE" 2>&1; then
     fail "Could not import the signing key for $name"
     return 1
@@ -219,13 +412,102 @@ add_dnf_repo() {
   return $added
 }
 
+# Install a release package from a URL unless the named package is already installed
+# (used for epel-release and rpmfusion-free-release on RHEL-family systems).
+install_release_rpm() {
+  local name="$1" url="$2"
+  if pkg_installed "$name"; then
+    skip "$name already installed"
+  elif pkg_install "$url" >>"$LOG_FILE" 2>&1; then
+    [[ $DRY_RUN -eq 1 ]] || ok "Installed $name"
+  else
+    fail "Could not install $name from $url"
+  fi
+}
+
+# Enable EPEL and CRB (needed for btop, fastfetch and others) and RPM Fusion Free (VLC)
+enable_el_repos() {
+  info "Enabling EPEL, CRB and RPM Fusion Free for ${DISTRO^^} ${OS_VERSION}..."
+  if [[ "$DISTRO" == "rhel" ]]; then
+    install_release_rpm epel-release \
+      "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${OS_VERSION}.noarch.rpm"
+    if run subscription-manager repos --enable "codeready-builder-for-rhel-${OS_VERSION}-$(uname -m)-rpms" >>"$LOG_FILE" 2>&1; then
+      ok "CodeReady Builder enabled"
+    else
+      fail "Could not enable CodeReady Builder (is the system registered?)"
+    fi
+  else
+    if pkg_installed epel-release; then
+      skip "epel-release already installed"
+    else
+      install_packages epel-release
+    fi
+    local crb_ok=1
+    if [[ $DRY_RUN -eq 1 ]]; then
+      would "enable the crb repository"
+      crb_ok=0
+    elif command -v crb &>/dev/null; then
+      crb enable >>"$LOG_FILE" 2>&1 && crb_ok=0
+    elif [[ "$PKG_MGR" == "dnf5" ]]; then
+      dnf5 config-manager setopt crb.enabled=1 >>"$LOG_FILE" 2>&1 && crb_ok=0
+    else
+      dnf config-manager --set-enabled crb >>"$LOG_FILE" 2>&1 && crb_ok=0
+    fi
+    if [[ $crb_ok -eq 0 ]]; then
+      [[ $DRY_RUN -eq 1 ]] || ok "CRB repository enabled"
+    else
+      fail "Could not enable the CRB repository"
+    fi
+  fi
+  install_release_rpm rpmfusion-free-release \
+    "https://mirrors.rpmfusion.org/free/el/rpmfusion-free-release-${OS_VERSION}.noarch.rpm"
+}
+
 # -----------------------------------------------------------------------------
-# Menu
+# Menus: matte black whiptail theme
 # -----------------------------------------------------------------------------
-if ! command -v whiptail &>/dev/null; then
+export NEWT_COLORS='
+root=lightgray,black
+roottext=gray,black
+window=lightgray,black
+border=gray,black
+shadow=black,black
+title=white,black
+textbox=lightgray,black
+acttextbox=black,lightgray
+label=lightgray,black
+helpline=lightgray,black
+button=black,lightgray
+actbutton=black,white
+compactbutton=lightgray,black
+checkbox=lightgray,black
+actcheckbox=black,lightgray
+listbox=lightgray,black
+actlistbox=black,lightgray
+sellistbox=white,black
+actsellistbox=black,white
+entry=white,black
+disentry=gray,black
+emptyscale=,black
+fullscale=,gray
+'
+
+# Menus are only needed when choices are not given on the command line
+NEED_MENU=0
+[[ $ASSUME_YES -eq 0 ]] && NEED_MENU=1
+
+if [[ $NEED_MENU -eq 1 ]] && ! command -v whiptail &>/dev/null; then
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "whiptail is not installed, so the menus can't be shown in a dry run."
+    echo "Re-run with --yes (and optionally --only STEPS) to preview the default choices."
+    exit 1
+  fi
   info "Installing whiptail for the menu..."
   if [[ "$PKG_MGR" == "pacman" ]]; then
-    pacman -Syu --needed --noconfirm libnewt >>"$LOG_FILE" 2>&1 || true
+    if ! pacman -Syu --needed --noconfirm libnewt >>"$LOG_FILE" 2>&1; then
+      echo "pacman -Syu failed (see $LOG_FILE). Fix the update problem first, then re-run."
+      exit 1
+    fi
   else
     pkg_install newt >>"$LOG_FILE" 2>&1 || true
   fi
@@ -235,34 +517,59 @@ if ! command -v whiptail &>/dev/null; then
   fi
 fi
 
+# Ask yes/no: whiptail normally, "yes" with --yes
+confirm() {
+  local title="$1" text="$2"
+  [[ $ASSUME_YES -eq 1 ]] && return 0
+  whiptail --title "$title" --yesno "$text" 20 86 3>&1 1>&2 2>&3
+}
+
+# Pick the steps: --only, else defaults with --yes, else the menu
 DESKTOP_DEFAULT="OFF"
 [[ "$DE" == "kde" ]] && DESKTOP_DEFAULT="ON"
 
-CHOICES=$(whiptail --title "Linux Workstation Bootstrap" \
-  --backtitle "Distro: ${DISTRO^^} ${OS_VERSION} | Desktop: ${DE^^} | User: $REAL_USER | Packages: $PKG_MGR" \
-  --checklist "Choose what to set up (space toggles, enter confirms):" 20 86 7 \
-  "PREREQS" "Prerequisites, DNF tuning and third-party repositories" ON \
-  "CORE" "Core apps (Brave, Firefox, Zed, Podman, btop, VLC, ...)" ON \
-  "DEBLOAT" "Remove preinstalled apps you don't use" ON \
-  "FLATPAKS" "Flatpaks (LM Studio, Collabora Office, Warehouse, Eloquent, ...)" ON \
-  "GITHUB" "Install scripts from linux-environment-automation" ON \
-  "TERM" "Shell aliases, Konsole and Alacritty themes" ON \
-  "DESKTOP" "KDE wallpaper from the wallpapers repo" "$DESKTOP_DEFAULT" \
-  3>&1 1>&2 2>&3) || CHOICES=""
+if [[ -n "$ONLY" ]]; then
+  CHOICES=" ${ONLY_LIST[*]} "
+elif [[ $ASSUME_YES -eq 1 ]]; then
+  CHOICES=" PREREQS CORE DEBLOAT FLATPAKS GITHUB TERM "
+  [[ "$DESKTOP_DEFAULT" == "ON" ]] && CHOICES+="DESKTOP "
+else
+  MENU_OUT=$(whiptail --title "Linux Workstation Bootstrap" \
+    --backtitle "Distro: ${DISTRO^^} ${OS_VERSION} | Desktop: ${DE^^} | User: $REAL_USER | Packages: $PKG_MGR" \
+    --checklist "Choose what to set up (space toggles, enter confirms):" 20 86 7 \
+    "PREREQS" "Prerequisites, DNF tuning and third-party repositories" ON \
+    "CORE" "Core apps (Brave, Firefox, Zed, Podman, btop, VLC, ...)" ON \
+    "DEBLOAT" "Remove preinstalled apps you don't use (asks first)" ON \
+    "FLATPAKS" "Flatpaks (LM Studio, Collabora Office, Warehouse, Eloquent, ...)" ON \
+    "GITHUB" "Install scripts from linux-environment-automation" ON \
+    "TERM" "Shell aliases, Konsole and Alacritty themes" ON \
+    "DESKTOP" "KDE wallpaper from the wallpapers repo" "$DESKTOP_DEFAULT" \
+    3>&1 1>&2 2>&3) || MENU_OUT=""
+  CHOICES=" ${MENU_OUT//\"/} "
+fi
 
-if [[ -z "$CHOICES" ]]; then
+if [[ -z "${CHOICES// /}" ]]; then
   log "Nothing selected. Exiting."
   exit 0
 fi
 
-selected() { [[ "$CHOICES" == *"\"$1\""* ]]; }
+selected() { [[ "$CHOICES" == *" $1 "* ]]; }
 
-log "--- Starting setup on $DISTRO ($PKG_MGR, $DE) for $REAL_USER ---"
+[[ $DRY_RUN -eq 1 ]] && log "--- DRY RUN: nothing will be changed ---"
+log "--- Starting setup on $DISTRO ($PKG_MGR, $DE) for $REAL_USER: ${CHOICES# } ---"
 
 if [[ "$PKG_MGR" == "pacman" ]] && { selected PREREQS || selected CORE || selected FLATPAKS; }; then
-  # Installing against a stale package database risks a partial upgrade on Arch
-  info "Syncing package databases and upgrading first (pacman -Syu)..."
-  pacman -Syu --noconfirm >>"$LOG_FILE" 2>&1 || warn "pacman -Syu reported errors; continuing."
+  # Installing against a stale package database risks a partial upgrade on Arch,
+  # so a failed upgrade stops the script.
+  if [[ $DRY_RUN -eq 1 ]]; then
+    would "sync and upgrade everything first (pacman -Syu)"
+  else
+    info "Syncing package databases and upgrading first (pacman -Syu)..."
+    if ! pacman -Syu --noconfirm >>"$LOG_FILE" 2>&1; then
+      log "[✘] pacman -Syu failed (see $LOG_FILE). Fix the update problem first, then re-run."
+      exit 1
+    fi
+  fi
 fi
 
 # -----------------------------------------------------------------------------
@@ -278,14 +585,17 @@ if selected PREREQS; then
 
   if [[ "$PKG_MGR" != "pacman" ]]; then
     # Tune dnf.conf without wiping existing settings
-    cp -a /etc/dnf/dnf.conf "/etc/dnf/dnf.conf.bak-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
+    run cp -a /etc/dnf/dnf.conf "/etc/dnf/dnf.conf.bak-$(date +%Y%m%d-%H%M%S)" 2>/dev/null || true
     set_ini_main_key /etc/dnf/dnf.conf gpgcheck 1
     set_ini_main_key /etc/dnf/dnf.conf installonly_limit 3
     set_ini_main_key /etc/dnf/dnf.conf clean_requirements_on_remove True
     set_ini_main_key /etc/dnf/dnf.conf max_parallel_downloads 10
-    ok "Tuned /etc/dnf/dnf.conf (backup saved next to it)"
+    [[ $DRY_RUN -eq 1 ]] || ok "Tuned /etc/dnf/dnf.conf (backup saved next to it)"
 
-    [[ "$PKG_MGR" == "dnf" ]] && install_packages dnf-plugins-core
+    # config-manager comes from these plugin packages
+    if [[ "$PKG_MGR" == "dnf5" ]]; then install_packages dnf5-plugins; else install_packages dnf-plugins-core; fi
+
+    [[ $IS_EL -eq 1 ]] && enable_el_repos
 
     case "$DISTRO" in
       centos | rocky | almalinux) TS_REPO="https://pkgs.tailscale.com/stable/centos/${OS_VERSION}/tailscale.repo" ;;
@@ -307,13 +617,14 @@ fi
 # -----------------------------------------------------------------------------
 if selected CORE; then
   info "Installing core apps..."
-  CORE_PKGS=(firefox podman btop vlc nmap fastfetch tailscale alacritty dolphin)
+  CORE_PKGS=(firefox podman btop vlc nmap fastfetch tailscale alacritty)
   if [[ "$PKG_MGR" != "pacman" ]]; then
     CORE_PKGS=(brave-origin "${CORE_PKGS[@]}")
   else
     # Zed is in Arch's official 'extra' repository (not the AUR)
     CORE_PKGS+=(zed)
   fi
+  [[ "$DE" == "kde" ]] && CORE_PKGS+=(dolphin)
   install_packages "${CORE_PKGS[@]}"
 
   # Zed on Fedora/RHEL: not in the distro repos, so use Zed's official installer
@@ -321,6 +632,8 @@ if selected CORE; then
   if [[ "$PKG_MGR" != "pacman" ]]; then
     if [[ -x "$REAL_HOME/.local/bin/zed" ]]; then
       skip "Zed already installed"
+    elif [[ $DRY_RUN -eq 1 ]]; then
+      would "install Zed for $REAL_USER with the official installer from zed.dev"
     elif as_user bash -c 'set -e; t=$(mktemp); trap "rm -f \"$t\"" EXIT
         curl -fsSL -o "$t" https://zed.dev/install.sh; sh "$t"' >>"$LOG_FILE" 2>&1; then
       ok "Zed installed from zed.dev (in ~/.local/bin)"
@@ -329,8 +642,9 @@ if selected CORE; then
     fi
   fi
 
-  if pkg_installed tailscale; then
-    systemctl enable --now tailscaled >>"$LOG_FILE" 2>&1 && ok "tailscaled enabled (run 'sudo tailscale up' to log in)"
+  if pkg_installed tailscale || [[ $DRY_RUN -eq 1 ]]; then
+    run systemctl enable --now tailscaled >>"$LOG_FILE" 2>&1 &&
+      { [[ $DRY_RUN -eq 1 ]] || ok "tailscaled enabled (run 'sudo tailscale up' to log in)"; }
   fi
 fi
 
@@ -338,7 +652,7 @@ fi
 # 3. Debloat
 # -----------------------------------------------------------------------------
 if selected DEBLOAT; then
-  info "Removing unused apps for ${DE^^} on $DISTRO..."
+  info "Checking for unused apps for ${DE^^} on $DISTRO..."
   BLOAT=(thunderbird libreoffice-core libreoffice-writer libreoffice-calc libreoffice-impress)
   case "$DE" in
     kde) BLOAT+=(akonadi kmail kontact korganizer kaddressbook akregator pim-data-exporter kfind kleopatra kmouth ktnef
@@ -353,26 +667,41 @@ if selected DEBLOAT; then
     pkg_installed "$pkg" && TO_REMOVE+=("$pkg")
   done
 
-  if [[ ${#TO_REMOVE[@]} -gt 0 ]]; then
-    info "Removing ${#TO_REMOVE[@]} packages: ${TO_REMOVE[*]}"
-    if pkg_remove "${TO_REMOVE[@]}" >>"$LOG_FILE" 2>&1; then
-      ok "Removed ${#TO_REMOVE[@]} packages"
-    else
-      fail "Some packages could not be removed (see $LOG_FILE)"
-    fi
-  else
+  if [[ ${#TO_REMOVE[@]} -eq 0 ]]; then
     skip "None of the listed apps are installed"
-  fi
+  else
+    info "Found ${#TO_REMOVE[@]} packages to remove: ${TO_REMOVE[*]}"
+    LIST=$(printf '  %s\n' "${TO_REMOVE[@]}")
+    if [[ $DRY_RUN -eq 0 ]] && ! confirm "Remove these apps?" \
+      "These ${#TO_REMOVE[@]} packages will be removed, then unused dependencies are cleaned up:\n\n$LIST"; then
+      skip "Debloat cancelled; nothing removed"
+    else
+      if pkg_remove "${TO_REMOVE[@]}" >>"$LOG_FILE" 2>&1; then
+        [[ $DRY_RUN -eq 1 ]] || ok "Removed ${#TO_REMOVE[@]} packages"
+      else
+        warn "Batch removal failed; removing packages one at a time..."
+        for pkg in "${TO_REMOVE[@]}"; do
+          # A package may already be gone as a dependency of an earlier one
+          pkg_installed "$pkg" || continue
+          if pkg_remove "$pkg" >>"$LOG_FILE" 2>&1; then
+            ok "Removed: $pkg"
+          else
+            fail "Could not remove $pkg (see $LOG_FILE)"
+          fi
+        done
+      fi
 
-  case "$PKG_MGR" in
-    dnf5) dnf5 autoremove -y >>"$LOG_FILE" 2>&1 || true ;;
-    dnf) dnf autoremove -y >>"$LOG_FILE" 2>&1 || true ;;
-    pacman)
-      ORPHANS=$(pacman -Qdtq 2>/dev/null || true)
-      # shellcheck disable=SC2086
-      [[ -n "$ORPHANS" ]] && pacman -Rns --noconfirm $ORPHANS >>"$LOG_FILE" 2>&1 || true
-      ;;
-  esac
+      case "$PKG_MGR" in
+        dnf5) run dnf5 autoremove -y >>"$LOG_FILE" 2>&1 || true ;;
+        dnf) run dnf autoremove -y >>"$LOG_FILE" 2>&1 || true ;;
+        pacman)
+          ORPHANS=$(pacman -Qdtq 2>/dev/null || true)
+          # shellcheck disable=SC2086
+          [[ -n "$ORPHANS" ]] && run pacman -Rns --noconfirm $ORPHANS >>"$LOG_FILE" 2>&1 || true
+          ;;
+      esac
+    fi
+  fi
 fi
 
 # -----------------------------------------------------------------------------
@@ -381,7 +710,7 @@ fi
 if selected FLATPAKS; then
   info "Installing Flatpaks..."
   if require_cmd flatpak; then
-    flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >>"$LOG_FILE" 2>&1 || true
+    run flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo >>"$LOG_FILE" 2>&1 || true
 
     FLATPAK_NAMES=("LM Studio" "Podman Desktop" "Zenmap" "Trayscale"
       "Eloquent" "Switcheroo" "Warehouse" "Collabora Office")
@@ -389,8 +718,10 @@ if selected FLATPAKS; then
       re.sonny.Eloquent io.gitlab.adhami3310.Converter io.github.flattool.Warehouse com.collaboraoffice.Office)
     for i in "${!FLATPAK_IDS[@]}"; do
       name="${FLATPAK_NAMES[$i]}" id="${FLATPAK_IDS[$i]}"
-      if flatpak info --system "$id" &>/dev/null; then
+      if command -v flatpak &>/dev/null && flatpak info --system "$id" &>/dev/null; then
         skip "$name already installed"
+      elif [[ $DRY_RUN -eq 1 ]]; then
+        would "install Flatpak $name ($id) from Flathub"
       elif flatpak install -y --noninteractive flathub "$id" >>"$LOG_FILE" 2>&1; then
         ok "$name installed"
       elif [[ "$id" == "dev.deedles.Trayscale" ]] && command -v go &>/dev/null; then
@@ -415,7 +746,9 @@ fi
 # -----------------------------------------------------------------------------
 if selected GITHUB; then
   info "Fetching scripts from linux-environment-automation..."
-  if require_cmd git && make_tmp_dir REPO_TMP &&
+  if [[ $DRY_RUN -eq 1 ]] && ! command -v git &>/dev/null; then
+    would "install git, then offer the update command and tool scripts"
+  elif require_cmd git && make_tmp_dir REPO_TMP &&
     git clone -q --depth 1 "$REPO_URL" "$REPO_TMP" >>"$LOG_FILE" 2>&1; then
 
     # 5a. The 'update' command: pick the update script, preselecting the one for this distro
@@ -426,49 +759,59 @@ if selected GITHUB; then
       *linuxmint* | *debian*) SUGGESTED="update-mint.sh" ;;
       *) SUGGESTED="" ;;
     esac
-    UPDATE_ITEMS=()
-    for f in "$REPO_TMP"/updates/update-*.sh; do
-      [[ -f "$f" ]] || continue
-      base=$(basename "$f")
-      state="OFF"
-      [[ "$base" == "$SUGGESTED" ]] && state="ON"
-      UPDATE_ITEMS+=("$base" "$(sed -n '2s/^#[[:space:]]*//p' "$f" | cut -c1-50)" "$state")
-    done
-    UPDATE_ITEMS+=("SKIP" "Don't install an update command" "OFF")
-    SEL=$(whiptail --title "The 'update' command" \
-      --radiolist "Install which script as '$INSTALL_DIR/update'?" 16 86 6 \
-      "${UPDATE_ITEMS[@]}" 3>&1 1>&2 2>&3) || SEL="SKIP"
+    if [[ $ASSUME_YES -eq 1 ]]; then
+      SEL="${SUGGESTED:-SKIP}"
+      [[ -f "$REPO_TMP/updates/$SEL" ]] || SEL="SKIP"
+    else
+      UPDATE_ITEMS=()
+      for f in "$REPO_TMP"/updates/update-*.sh; do
+        [[ -f "$f" ]] || continue
+        base=$(basename "$f")
+        state="OFF"
+        [[ "$base" == "$SUGGESTED" ]] && state="ON"
+        UPDATE_ITEMS+=("$base" "$(sed -n '2s/^#[[:space:]]*//p' "$f" | cut -c1-50)" "$state")
+      done
+      UPDATE_ITEMS+=("SKIP" "Don't install an update command" "OFF")
+      SEL=$(whiptail --title "The 'update' command" \
+        --radiolist "Install which script as '$INSTALL_DIR/update'?" 16 86 6 \
+        "${UPDATE_ITEMS[@]}" 3>&1 1>&2 2>&3) || SEL="SKIP"
+    fi
     if [[ -n "$SEL" && "$SEL" != "SKIP" ]]; then
-      install -m 755 "$REPO_TMP/updates/$SEL" "$INSTALL_DIR/update" && ok "Installed $SEL as $INSTALL_DIR/update"
+      run install -m 755 "$REPO_TMP/updates/$SEL" "$INSTALL_DIR/update" &&
+        { [[ $DRY_RUN -eq 1 ]] || ok "Installed $SEL as $INSTALL_DIR/update"; }
       for old in /usr/local/sbin/update /usr/sbin/update; do
         [[ -e "$old" ]] && warn "An older '$old' also exists and may run instead of the new one. Remove it with: sudo rm $old"
       done
     fi
 
     # 5b. Tool scripts from utils/, maintenance/ and security/ (including its subfolders),
-    #     installed without the .sh/.py extension
-    TOOL_ITEMS=()
-    for f in "$REPO_TMP"/utils/*.sh "$REPO_TMP"/utils/*.py \
-      "$REPO_TMP"/maintenance/*.sh \
-      "$REPO_TMP"/security/*/*.sh "$REPO_TMP"/security/*/*.py; do
-      [[ -f "$f" ]] || continue
-      rel="${f#"$REPO_TMP"/}"
-      TOOL_ITEMS+=("$rel" "$(sed -n '2s/^#[[:space:]]*//p' "$f" | cut -c1-45)" "OFF")
-    done
-    if [[ ${#TOOL_ITEMS[@]} -gt 0 ]]; then
-      TOOLS=$(whiptail --title "Tool scripts" \
-        --checklist "Install which tools into $INSTALL_DIR? (installed without the extension)" 20 96 10 \
-        "${TOOL_ITEMS[@]}" 3>&1 1>&2 2>&3) || TOOLS=""
-      for rel in $TOOLS; do
-        rel="${rel//\"/}"
-        name=$(basename "$rel")
-        name="${name%.*}"
-        if install -m 755 "$REPO_TMP/$rel" "$INSTALL_DIR/$name"; then
-          ok "Installed $rel as $INSTALL_DIR/$name"
-        else
-          fail "Could not install $rel"
-        fi
+    #     installed without the .sh/.py extension. Nothing is preselected, so --yes installs none.
+    if [[ $ASSUME_YES -eq 1 ]]; then
+      skip "Tool scripts: none selected (run without --yes to choose)"
+    else
+      TOOL_ITEMS=()
+      for f in "$REPO_TMP"/utils/*.sh "$REPO_TMP"/utils/*.py \
+        "$REPO_TMP"/maintenance/*.sh \
+        "$REPO_TMP"/security/*/*.sh "$REPO_TMP"/security/*/*.py; do
+        [[ -f "$f" ]] || continue
+        rel="${f#"$REPO_TMP"/}"
+        TOOL_ITEMS+=("$rel" "$(sed -n '2s/^#[[:space:]]*//p' "$f" | cut -c1-45)" "OFF")
       done
+      if [[ ${#TOOL_ITEMS[@]} -gt 0 ]]; then
+        TOOLS=$(whiptail --title "Tool scripts" \
+          --checklist "Install which tools into $INSTALL_DIR? (installed without the extension)" 20 96 10 \
+          "${TOOL_ITEMS[@]}" 3>&1 1>&2 2>&3) || TOOLS=""
+        for rel in $TOOLS; do
+          rel="${rel//\"/}"
+          name=$(basename "$rel")
+          name="${name%.*}"
+          if run install -m 755 "$REPO_TMP/$rel" "$INSTALL_DIR/$name"; then
+            [[ $DRY_RUN -eq 1 ]] || ok "Installed $rel as $INSTALL_DIR/$name"
+          else
+            fail "Could not install $rel"
+          fi
+        done
+      fi
     fi
   else
     fail "Could not download linux-environment-automation (need git and network access)"
@@ -480,11 +823,19 @@ fi
 # -----------------------------------------------------------------------------
 if selected TERM; then
   info "Setting up shell aliases and terminal themes..."
-
-  # Aliases go in ~/.bashrc.d so the existing ~/.bashrc is kept, not replaced
   BASHRC="$REAL_HOME/.bashrc"
-  as_user mkdir -p "$REAL_HOME/.bashrc.d"
-  cat >"$REAL_HOME/.bashrc.d/workstation-aliases.sh" <<'EOF'
+
+  if [[ $DRY_RUN -eq 1 ]]; then
+    would "write ~/.bashrc.d/workstation-aliases.sh for $REAL_USER"
+    grep -qs 'bashrc\.d' "$BASHRC" || would "add a ~/.bashrc.d loader to ~/.bashrc (with a backup)"
+    { [[ "$DE" == "kde" ]] || command -v konsole &>/dev/null; } && would "apply the PureWhiteOnBlack Konsole scheme to every profile"
+    [[ -d "$REAL_HOME/.local/share/fonts/JetBrainsMono" ]] ||
+      would "download JetBrainsMono Nerd Font $NERD_FONTS_VERSION (checksum verified)"
+    would "write ~/.config/alacritty/alacritty.toml (existing one backed up)"
+  else
+    # Aliases go in ~/.bashrc.d so the existing ~/.bashrc is kept, not replaced
+    as_user mkdir -p "$REAL_HOME/.bashrc.d"
+    cat >"$REAL_HOME/.bashrc.d/workstation-aliases.sh" <<'EOF'
 # Added by linux-environment-automation provisioning/setup.sh
 if [ -x /usr/bin/dircolors ]; then
   test -r ~/.dircolors && eval "$(dircolors -b ~/.dircolors)" || eval "$(dircolors -b)"
@@ -501,12 +852,12 @@ alias g='ssh -T git@github.com'
 alias s='sudo shutdown now'
 export PS1="\u@\h:\w\$ "
 EOF
-  chown "$REAL_USER:$REAL_GROUP" "$REAL_HOME/.bashrc.d/workstation-aliases.sh"
+    chown "$REAL_USER:$REAL_GROUP" "$REAL_HOME/.bashrc.d/workstation-aliases.sh"
 
-  # Fedora's default .bashrc already loads ~/.bashrc.d; add the loader once if it doesn't
-  if ! grep -qs 'bashrc\.d' "$BASHRC"; then
-    [[ -f "$BASHRC" ]] && cp -a "$BASHRC" "$BASHRC.bak-$(date +%Y%m%d-%H%M%S)"
-    cat >>"$BASHRC" <<'EOF'
+    # Fedora's default .bashrc already loads ~/.bashrc.d; add the loader once if it doesn't
+    if ! grep -qs 'bashrc\.d' "$BASHRC"; then
+      [[ -f "$BASHRC" ]] && cp -a "$BASHRC" "$BASHRC.bak-$(date +%Y%m%d-%H%M%S)"
+      cat >>"$BASHRC" <<'EOF'
 
 # Load extra shell config from ~/.bashrc.d (added by setup.sh)
 if [ -d ~/.bashrc.d ]; then
@@ -514,14 +865,14 @@ if [ -d ~/.bashrc.d ]; then
   unset rc
 fi
 EOF
-    chown "$REAL_USER:$REAL_GROUP" "$BASHRC"
-    ok "Added a ~/.bashrc.d loader to ~/.bashrc (backup saved next to it)"
-  fi
-  ok "Aliases installed to ~/.bashrc.d/workstation-aliases.sh"
+      chown "$REAL_USER:$REAL_GROUP" "$BASHRC"
+      ok "Added a ~/.bashrc.d loader to ~/.bashrc (backup saved next to it)"
+    fi
+    ok "Aliases installed to ~/.bashrc.d/workstation-aliases.sh"
 
-  # Konsole: white-on-black scheme, applied to every existing profile (or a new default one)
-  if [[ "$DE" == "kde" ]] || command -v konsole &>/dev/null; then
-    if as_user bash -s >>"$LOG_FILE" 2>&1 <<'EOF'; then
+    # Konsole: white-on-black scheme, applied to every existing profile (or a new default one)
+    if [[ "$DE" == "kde" ]] || command -v konsole &>/dev/null; then
+      if as_user bash -s >>"$LOG_FILE" 2>&1 <<'EOF'; then
 set -e
 scheme_dir="$HOME/.local/share/konsole"
 mkdir -p "$scheme_dir"
@@ -553,20 +904,29 @@ else
   done
 fi
 EOF
-      ok "Konsole theme applied"
-    else
-      fail "Could not apply the Konsole theme"
+        ok "Konsole theme applied"
+      else
+        fail "Could not apply the Konsole theme"
+      fi
     fi
-  fi
 
-  # Alacritty: JetBrainsMono Nerd Font + config (existing config is backed up)
-  if as_user bash -s >>"$LOG_FILE" 2>&1 <<'EOF'; then
+    # Alacritty: JetBrainsMono Nerd Font (pinned release, checksum checked) + config
+    # (existing config is backed up)
+    if as_user env NF_VERSION="$NERD_FONTS_VERSION" bash -s >>"$LOG_FILE" 2>&1 <<'EOF'; then
 set -e
 font_dir="$HOME/.local/share/fonts/JetBrainsMono"
 if [ ! -d "$font_dir" ]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  curl -fsSL -o "$tmp/JetBrainsMono.zip" https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.zip
+  base="https://github.com/ryanoasis/nerd-fonts/releases/download/$NF_VERSION"
+  curl -fsSL -o "$tmp/JetBrainsMono.zip" "$base/JetBrainsMono.zip"
+  curl -fsSL -o "$tmp/SHA-256.txt" "$base/SHA-256.txt"
+  expected=$(awk '$2 == "JetBrainsMono.zip" { print $1 }' "$tmp/SHA-256.txt")
+  actual=$(sha256sum "$tmp/JetBrainsMono.zip" | awk '{ print $1 }')
+  if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+    echo "JetBrainsMono.zip checksum mismatch (expected '$expected', got '$actual')" >&2
+    exit 1
+  fi
   mkdir -p "$font_dir"
   unzip -q -o "$tmp/JetBrainsMono.zip" -d "$font_dir"
   fc-cache -f "$font_dir" || true
@@ -594,9 +954,10 @@ background = "#121212"
 foreground = "#e0e0e0"
 TOML
 EOF
-    ok "Alacritty font and config applied"
-  else
-    fail "Could not set up Alacritty (see $LOG_FILE)"
+      ok "Alacritty font and config applied"
+    else
+      fail "Could not set up Alacritty (see $LOG_FILE)"
+    fi
   fi
 fi
 
@@ -606,11 +967,13 @@ fi
 if selected DESKTOP; then
   if [[ "$DE" != "kde" ]]; then
     skip "Wallpaper step skipped: KDE Plasma is not running"
+  elif [[ $ASSUME_YES -eq 1 ]]; then
+    skip "Wallpaper step skipped: it needs you to pick one (run without --yes)"
   elif ! command -v plasma-apply-wallpaperimage &>/dev/null; then
     fail "plasma-apply-wallpaperimage not found; skipped wallpaper"
   else
     info "Fetching wallpapers..."
-    if require_cmd git && make_tmp_dir WALL_TMP &&
+    if require_cmd git && command -v git &>/dev/null && make_tmp_dir WALL_TMP &&
       git clone -q --depth 1 "$WALLPAPER_REPO_URL" "$WALL_TMP" >>"$LOG_FILE" 2>&1; then
       WALL_ITEMS=()
       while IFS= read -r f; do
@@ -623,21 +986,25 @@ if selected DESKTOP; then
         if [[ -n "$SEL" ]]; then
           DEST_DIR="$REAL_HOME/Pictures/Wallpapers"
           DEST="$DEST_DIR/$(basename "$SEL")"
-          as_user mkdir -p "$DEST_DIR"
-          install -m 644 -o "$REAL_USER" -g "$REAL_GROUP" "$WALL_TMP/$SEL" "$DEST"
-          USER_UID=$(id -u "$REAL_USER")
-          if as_user env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_UID/bus" \
-            plasma-apply-wallpaperimage "$DEST" >>"$LOG_FILE" 2>&1; then
-            ok "Wallpaper applied: $(basename "$SEL")"
+          if [[ $DRY_RUN -eq 1 ]]; then
+            would "save $(basename "$SEL") to $DEST_DIR and set it as the wallpaper"
           else
-            fail "Could not apply the wallpaper (it was saved to $DEST)"
+            as_user mkdir -p "$DEST_DIR"
+            install -m 644 -o "$REAL_USER" -g "$REAL_GROUP" "$WALL_TMP/$SEL" "$DEST"
+            USER_UID=$(id -u "$REAL_USER")
+            if as_user env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_UID/bus" \
+              plasma-apply-wallpaperimage "$DEST" >>"$LOG_FILE" 2>&1; then
+              ok "Wallpaper applied: $(basename "$SEL")"
+            else
+              fail "Could not apply the wallpaper (it was saved to $DEST)"
+            fi
           fi
         fi
       else
         skip "No images found in the wallpapers repo"
       fi
     else
-      fail "Could not download the wallpapers repo"
+      fail "Could not download the wallpapers repo (need git and network access)"
     fi
   fi
 fi
@@ -648,11 +1015,13 @@ fi
 chmod 644 "$LOG_FILE"
 log ""
 if [[ ${#FAILURES[@]} -eq 0 ]]; then
-  log "--- Setup complete, no errors ---"
+  if [[ $DRY_RUN -eq 1 ]]; then log "--- Dry run complete: nothing was changed ---"; else log "--- Setup complete, no errors ---"; fi
 else
   log "--- Setup complete with ${#FAILURES[@]} problem(s): ---"
   for f in "${FAILURES[@]}"; do log "  - $f"; done
 fi
 log "Full log: $LOG_FILE"
-echo -e "\nOpen a new terminal (or run 'source ~/.bashrc') to use the new aliases."
-[[ ${#FAILURES[@]} -eq 0 ]]
+if [[ $DRY_RUN -eq 0 ]] && selected TERM; then
+  echo -e "\nOpen a new terminal (or run 'source ~/.bashrc') to use the new aliases."
+fi
+if [[ ${#FAILURES[@]} -eq 0 ]]; then exit 0; else exit 1; fi

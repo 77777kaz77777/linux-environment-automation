@@ -1,0 +1,80 @@
+---
+name: Setup Script Test
+
+# Runs provisioning/setup.sh for real (non-interactively) in Fedora, Rocky and Arch containers.
+# Containers have no systemd and no desktop, so services and desktop-specific steps are not
+# exercised; package availability, repo setup, the flags and re-run safety are.
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "provisioning/setup.sh"
+      - ".github/workflows/setup-script-test.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "provisioning/setup.sh"
+      - ".github/workflows/setup-script-test.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    name: setup.sh on ${{ matrix.name }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Fedora
+            image: fedora:latest
+            prep: dnf install -y --refresh git sudo shadow-utils procps-ng
+          - name: Rocky Linux 10
+            image: rockylinux/rockylinux:10
+            prep: dnf install -y git sudo shadow-utils procps-ng
+          - name: Arch Linux
+            image: archlinux:latest
+            prep: pacman -Syu --noconfirm --needed git sudo
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: Install git and sudo
+        run: ${{ matrix.prep }}
+
+      - uses: actions/checkout@v7
+
+      - name: Create a test user
+        run: useradd -m tester
+
+      - name: --help
+        run: bash provisioning/setup.sh --help
+
+      - name: Dry run as root (all default steps)
+        run: bash provisioning/setup.sh --yes --dry-run --user tester
+
+      - name: Dry run without sudo
+        run: sudo -u tester bash provisioning/setup.sh --yes --dry-run --only CORE,FLATPAKS,TERM
+
+      - name: Real run (PREREQS, CORE)
+        run: bash provisioning/setup.sh --yes --only PREREQS,CORE --user tester
+
+      - name: Re-run (everything should already be done)
+        run: bash provisioning/setup.sh --yes --only PREREQS,CORE --user tester
+
+      - name: Show the setup log
+        if: always()
+        run: |
+          for f in /var/log/workstation-setup-*.log; do
+            [ -f "$f" ] || continue
+            echo "::group::$f"
+            tail -n 150 "$f"
+            echo "::endgroup::"
+          done

@@ -309,18 +309,23 @@ pkg_remove() {
   esac
 }
 
+# rpm: also true when another package provides the name (Fedora's wget2-wget provides wget)
 pkg_installed() {
   if [[ "$PKG_MGR" == "pacman" ]]; then
     pacman -Qq "$1" &>/dev/null
   else
-    rpm -q "$1" &>/dev/null
+    rpm -q --whatprovides "$1" &>/dev/null
   fi
 }
 
+# -y lets dnf import a new repo's signing key instead of failing the lookup;
+# repoquery --whatprovides finds names that another package provides.
 pkg_available() {
   case "$PKG_MGR" in
-    dnf5) dnf5 -q info "$1" &>/dev/null ;;
-    dnf) dnf -q info "$1" &>/dev/null ;;
+    dnf5 | dnf)
+      "$PKG_MGR" -y -q info "$1" &>/dev/null ||
+        [[ -n "$("$PKG_MGR" -y -q repoquery --whatprovides "$1" 2>/dev/null)" ]]
+      ;;
     pacman) pacman -Si "$1" &>/dev/null ;;
   esac
 }
@@ -611,6 +616,15 @@ if selected PREREQS; then
       https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo \
       https://brave-browser-rpm-release.s3.brave.com/brave-core.asc
     add_dnf_repo tailscale "$TS_REPO"
+
+    # Load the new repos' metadata (and accept their signing keys) once, up front
+    if [[ $DRY_RUN -eq 0 ]]; then
+      if "$PKG_MGR" -y makecache >>"$LOG_FILE" 2>&1; then
+        ok "Repository metadata refreshed"
+      else
+        fail "Could not refresh repository metadata (see $LOG_FILE)"
+      fi
+    fi
   else
     skip "Arch: Brave is AUR-only, so it is skipped in CORE below (no AUR packages are used)"
   fi

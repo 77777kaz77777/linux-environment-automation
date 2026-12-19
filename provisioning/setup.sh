@@ -263,6 +263,14 @@ else
   exit 1
 fi
 
+# Atomic systems (Fedora COSMIC Atomic, Silverblue, Kinoite, ...) can't install with dnf
+if [[ -e /run/ostree-booted ]]; then
+  echo "This is an atomic (rpm-ostree) system, such as Fedora COSMIC Atomic."
+  echo "Its base system is read-only, so this script's dnf steps can't work here."
+  echo "Use Flatpaks, toolbox/distrobox, or 'rpm-ostree install' instead."
+  exit 1
+fi
+
 # -----------------------------------------------------------------------------
 # Network check
 # -----------------------------------------------------------------------------
@@ -473,6 +481,35 @@ enable_el_repos() {
 }
 
 # -----------------------------------------------------------------------------
+# COSMIC settings
+# -----------------------------------------------------------------------------
+# COSMIC keeps each setting as one RON value in ~/.config/cosmic/<ID>/v1/<key> and
+# applies changes live. Files are written in place (a renamed-in file isn't noticed),
+# and old values are backed up OUTSIDE ~/.config/cosmic, because any extra file in a
+# v1 folder is read as a key and can break loading the whole config.
+COSMIC_BACKUP_DIR="$REAL_HOME/.config/cosmic-setup-backups/$(date +%Y%m%d-%H%M%S)"
+
+# cosmic_set ID KEY VALUE
+cosmic_set() {
+  local id="$1" key="$2" value="$3"
+  local dir="$REAL_HOME/.config/cosmic/$id/v1"
+  local file="$dir/$key"
+  if [[ -f "$file" && "$(cat "$file")" == "$value" ]]; then
+    return 0
+  fi
+  if [[ $DRY_RUN -eq 1 ]]; then
+    would "set COSMIC $id $key to: ${value//$'\n'/ }"
+    return 0
+  fi
+  as_user mkdir -p "$dir" || return 1
+  if [[ -f "$file" ]]; then
+    as_user mkdir -p "$COSMIC_BACKUP_DIR/$id/v1" &&
+      as_user cp -a "$file" "$COSMIC_BACKUP_DIR/$id/v1/$key" || return 1
+  fi
+  printf '%s\n' "$value" | as_user tee "$file" >/dev/null
+}
+
+# -----------------------------------------------------------------------------
 # Menus: matte black whiptail theme
 # -----------------------------------------------------------------------------
 export NEWT_COLORS='
@@ -535,7 +572,7 @@ confirm() {
 
 # Pick the steps: --only, else defaults with --yes, else the menu
 DESKTOP_DEFAULT="OFF"
-[[ "$DE" == "kde" ]] && DESKTOP_DEFAULT="ON"
+[[ "$DE" == "kde" || "$DE" == "cosmic" ]] && DESKTOP_DEFAULT="ON"
 
 if [[ -n "$ONLY" ]]; then
   CHOICES=" ${ONLY_LIST[*]} "
@@ -551,8 +588,8 @@ else
     "DEBLOAT" "Remove preinstalled apps you don't use (asks first)" ON \
     "FLATPAKS" "Flatpaks (LM Studio, Collabora Office, Warehouse, Eloquent, ...)" ON \
     "GITHUB" "Install scripts from linux-environment-automation" ON \
-    "TERM" "Shell aliases, Konsole and Alacritty themes" ON \
-    "DESKTOP" "KDE wallpaper from the wallpapers repo" "$DESKTOP_DEFAULT" \
+    "TERM" "Shell aliases; Alacritty, COSMIC Terminal and Konsole themes" ON \
+    "DESKTOP" "Wallpaper (KDE or COSMIC); COSMIC dark mode" "$DESKTOP_DEFAULT" \
     3>&1 1>&2 2>&3) || MENU_OUT=""
   CHOICES=" ${MENU_OUT//\"/} "
 fi
@@ -684,7 +721,8 @@ if selected DEBLOAT; then
       dragon dragonplayer elisa-player kamoso kmahjongg kmines kpat krdc krfb mediawriter kdepim-addons
       kmail-account-wizard neochat kwrite pim-sieve-editor kdepim-runtime) ;;
     gnome) BLOAT+=(gnome-tour epiphany gnome-weather gnome-clocks gnome-maps totem cheese) ;;
-    cosmic) BLOAT+=(totem evince gnome-calendar cheese) ;;
+    # cosmic-player: the spin's work-in-progress media player (VLC is installed in CORE)
+    cosmic) BLOAT+=(totem evince gnome-calendar cheese cosmic-player) ;;
   esac
 
   TO_REMOVE=()
@@ -857,6 +895,9 @@ if selected TERM; then
     [[ -d "$REAL_HOME/.local/share/fonts/JetBrainsMono" ]] ||
       would "download JetBrainsMono Nerd Font $NERD_FONTS_VERSION (checksum verified)"
     would "write ~/.config/alacritty/alacritty.toml (existing one backed up)"
+    if command -v cosmic-term &>/dev/null; then
+      would "set COSMIC Terminal to JetBrainsMono Nerd Font and the dark theme"
+    fi
   else
     # Aliases go in ~/.bashrc.d so the existing ~/.bashrc is kept, not replaced
     as_user mkdir -p "$REAL_HOME/.bashrc.d"
@@ -983,53 +1024,111 @@ EOF
     else
       fail "Could not set up Alacritty (see $LOG_FILE)"
     fi
+
+    # COSMIC Terminal: same Nerd Font (if it was installed above) and always-dark theme
+    if command -v cosmic-term &>/dev/null; then
+      if [[ -d "$REAL_HOME/.local/share/fonts/JetBrainsMono" ]]; then
+        cosmic_set com.system76.CosmicTerm font_name '"JetBrainsMono Nerd Font"' ||
+          fail "Could not set the COSMIC Terminal font"
+      fi
+      if cosmic_set com.system76.CosmicTerm app_theme 'Dark'; then
+        ok "COSMIC Terminal set to JetBrainsMono Nerd Font and the dark theme"
+      else
+        fail "Could not set the COSMIC Terminal theme"
+      fi
+    fi
   fi
 fi
 
 # -----------------------------------------------------------------------------
-# 7. KDE wallpaper
+# 7. Desktop: wallpaper (KDE Plasma or COSMIC) and COSMIC dark mode
 # -----------------------------------------------------------------------------
-if selected DESKTOP; then
-  if [[ "$DE" != "kde" ]]; then
-    skip "Wallpaper step skipped: KDE Plasma is not running"
-  elif [[ $ASSUME_YES -eq 1 ]]; then
-    skip "Wallpaper step skipped: it needs you to pick one (run without --yes)"
-  elif ! command -v plasma-apply-wallpaperimage &>/dev/null; then
-    fail "plasma-apply-wallpaperimage not found; skipped wallpaper"
-  else
-    info "Fetching wallpapers..."
-    if require_cmd git && command -v git &>/dev/null && make_tmp_dir WALL_TMP &&
-      git clone -q --depth 1 "$WALLPAPER_REPO_URL" "$WALL_TMP" >>"$LOG_FILE" 2>&1; then
-      WALL_ITEMS=()
-      while IFS= read -r f; do
-        WALL_ITEMS+=("${f#"$WALL_TMP"/}" "")
-      done < <(find "$WALL_TMP" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -not -path '*/.git/*' | sort)
 
-      if [[ ${#WALL_ITEMS[@]} -gt 0 ]]; then
-        SEL=$(whiptail --title "Wallpaper" --menu "Pick a wallpaper:" 20 80 10 \
-          "${WALL_ITEMS[@]}" 3>&1 1>&2 2>&3) || SEL=""
-        if [[ -n "$SEL" ]]; then
-          DEST_DIR="$REAL_HOME/Pictures/Wallpapers"
-          DEST="$DEST_DIR/$(basename "$SEL")"
-          if [[ $DRY_RUN -eq 1 ]]; then
-            would "save $(basename "$SEL") to $DEST_DIR and set it as the wallpaper"
-          else
-            as_user mkdir -p "$DEST_DIR"
-            install -m 644 -o "$REAL_USER" -g "$REAL_GROUP" "$WALL_TMP/$SEL" "$DEST"
-            USER_UID=$(id -u "$REAL_USER")
-            if as_user env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_UID/bus" \
-              plasma-apply-wallpaperimage "$DEST" >>"$LOG_FILE" 2>&1; then
-              ok "Wallpaper applied: $(basename "$SEL")"
+# Escape a path for a RON string
+ron_string() {
+  local s="${1//\\/\\\\}"
+  printf '"%s"' "${s//\"/\\\"}"
+}
+
+# Point COSMIC's background service at one image on every display. Newer COSMIC keeps
+# separate Dark/Light background configs, older COSMIC one shared config, so all three
+# are written. The entry leaves out newer optional fields so older versions accept it.
+cosmic_apply_wallpaper() {
+  local path="$1" entry id
+  entry="(
+    output: \"all\",
+    source: Path($(ron_string "$path")),
+    filter_by_theme: false,
+    rotation_frequency: 3600,
+    filter_method: Lanczos,
+    scaling_mode: Zoom,
+    sampling_method: Alphanumeric,
+)"
+  for id in com.system76.CosmicBackground com.system76.CosmicBackground.Dark com.system76.CosmicBackground.Light; do
+    cosmic_set "$id" same-on-all 'true' || return 1
+    cosmic_set "$id" all "$entry" || return 1
+  done
+}
+
+if selected DESKTOP; then
+  if [[ "$DE" != "kde" && "$DE" != "cosmic" ]]; then
+    skip "Desktop step skipped: neither KDE Plasma nor COSMIC is running"
+  else
+    if [[ "$DE" == "cosmic" ]]; then
+      if cosmic_set com.system76.CosmicTheme.Mode is_dark 'true'; then
+        [[ $DRY_RUN -eq 1 ]] || ok "COSMIC dark mode on"
+      else
+        fail "Could not turn on COSMIC dark mode"
+      fi
+    fi
+
+    if [[ $ASSUME_YES -eq 1 ]]; then
+      skip "Wallpaper skipped: it needs you to pick one (run without --yes)"
+    elif [[ "$DE" == "kde" ]] && ! command -v plasma-apply-wallpaperimage &>/dev/null; then
+      fail "plasma-apply-wallpaperimage not found; skipped wallpaper"
+    else
+      info "Fetching wallpapers..."
+      if require_cmd git && command -v git &>/dev/null && make_tmp_dir WALL_TMP &&
+        git clone -q --depth 1 "$WALLPAPER_REPO_URL" "$WALL_TMP" >>"$LOG_FILE" 2>&1; then
+        WALL_ITEMS=()
+        while IFS= read -r f; do
+          WALL_ITEMS+=("${f#"$WALL_TMP"/}" "")
+        done < <(find "$WALL_TMP" -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) -not -path '*/.git/*' | sort)
+
+        if [[ ${#WALL_ITEMS[@]} -gt 0 ]]; then
+          SEL=$(whiptail --title "Wallpaper" --menu "Pick a wallpaper:" 20 80 10 \
+            "${WALL_ITEMS[@]}" 3>&1 1>&2 2>&3) || SEL=""
+          if [[ -n "$SEL" ]]; then
+            DEST_DIR="$REAL_HOME/Pictures/Wallpapers"
+            DEST="$DEST_DIR/$(basename "$SEL")"
+            if [[ $DRY_RUN -eq 1 ]]; then
+              would "save $(basename "$SEL") to $DEST_DIR and set it as the ${DE^^} wallpaper"
             else
-              fail "Could not apply the wallpaper (it was saved to $DEST)"
+              as_user mkdir -p "$DEST_DIR"
+              install -m 644 -o "$REAL_USER" -g "$REAL_GROUP" "$WALL_TMP/$SEL" "$DEST"
+              if [[ "$DE" == "cosmic" ]]; then
+                if cosmic_apply_wallpaper "$DEST"; then
+                  ok "COSMIC wallpaper applied on all displays: $(basename "$SEL")"
+                else
+                  fail "Could not apply the COSMIC wallpaper (it was saved to $DEST)"
+                fi
+              else
+                USER_UID=$(id -u "$REAL_USER")
+                if as_user env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$USER_UID/bus" \
+                  plasma-apply-wallpaperimage "$DEST" >>"$LOG_FILE" 2>&1; then
+                  ok "Wallpaper applied: $(basename "$SEL")"
+                else
+                  fail "Could not apply the wallpaper (it was saved to $DEST)"
+                fi
+              fi
             fi
           fi
+        else
+          skip "No images found in the wallpapers repo"
         fi
       else
-        skip "No images found in the wallpapers repo"
+        fail "Could not download the wallpapers repo (need git and network access)"
       fi
-    else
-      fail "Could not download the wallpapers repo (need git and network access)"
     fi
   fi
 fi

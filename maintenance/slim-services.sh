@@ -1,5 +1,5 @@
 #!/bin/bash
-# Turn off services G15 doesn't use + small tuning for a container host.
+# Turns off services that a laptop used as a container host doesn't need, and applies small tuning. Dry run by default.
 #   sudo ~/slim-services.sh            # dry run: show what would change
 #   sudo ~/slim-services.sh -y         #  apply
 #   sudo ~/slim-services.sh -y --kdump # also drop kdump + its 256M RAM reservation

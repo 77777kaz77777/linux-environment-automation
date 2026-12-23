@@ -1,5 +1,5 @@
+# Systemd service that upgrades the ELRepo kernel-ml packages. Installed by install.sh.
 [Unit]
-# Installed by install.sh: upgrades ELRepo kernel-ml packages (timer: weekly).
 Description=Update ELRepo mainline kernel (kernel-ml)
 Wants=network-online.target
 After=network-online.target

@@ -1,3 +1,4 @@
+# Systemd timer that runs kernel-ml-update.service every Sunday around 3:30 AM. Installed by install.sh.
 [Unit]
 Description=Weekly ELRepo mainline kernel update
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only: why does Cockpit → Virtual machines hang with admin access?
+# Read-only diagnosis of why Cockpit's Virtual machines page hangs with admin access.
 # Run:  sudo ~/claude/cockpit-vm-diag.sh 2>&1 | tee ~/claude/cockpit-vm-diag.txt
 [ "$(id -u)" -eq 0 ] || {
   echo "run with sudo"

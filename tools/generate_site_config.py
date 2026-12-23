@@ -3,7 +3,8 @@
 """generate_site_config.py — prepares the site before `zensical build`.
 
 For every script/config in the repo it generates a page (<file>.md) with a
-description, quick facts, download buttons and the full source. It also
+description, quick facts, download and run commands, an outline for longer
+scripts, links to related guides and the full source. It also
 generates a home page (index.md), an overview page per folder
 (<folder>/index.md) and the nav: section of mkdocs.yml.
 
@@ -13,6 +14,7 @@ pages with the same name are never overwritten.
 from __future__ import annotations
 
 import html
+import json
 import re
 from pathlib import Path
 
@@ -60,6 +62,55 @@ FOLDER_DESCS = {
     "kernel-ml": "ELRepo mainline kernel on Rocky/RHEL: weekly updates and a pre-reboot check.",
     "utils": "Everyday helpers: VPN toggles, health report, templates.",
 }
+
+DOCS_SITE = "https://77777kaz77777.github.io/documentation-and-cheat-sheets/"
+
+# Guides on the docs site that explain a script or config.
+GUIDES = {
+    "configs/alacritty.toml": [("Alacritty keybindings", "linux-general/desktop-environments/alacritty-keybindings-cheat-sheet/")],
+    "configs/dnf.conf": [("Speed up DNF", "fedora/dnf-optimization-and-configuration-guide/")],
+    "configs/fastfetch-laptop1-config.jsonc": [("Fastfetch configuration", "linux-general/desktop-environments/fastfetch-configuration-guide/")],
+    "configs/fastfetch-laptop2-config.jsonc": [("Fastfetch configuration", "linux-general/desktop-environments/fastfetch-configuration-guide/")],
+    "configs/setup-scripts/setup-alacritty.sh": [("Set up Alacritty on Fedora", "fedora/fedora-alacritty-setup-and-verification/")],
+    "configs/setup-scripts/setup-bashrc.sh": [("Bash configuration", "linux-general/commands-and-shell/bash-configuration-guide/")],
+    "provisioning/fedora-rog-setup.sh": [("ASUS ROG Zephyrus G15 setup", "fedora/asus-rog-fedora-setup/")],
+    "provisioning/setup.sh": [("What setup.sh does, step by step", "linux-general/system-administration/setup-script-documentation/")],
+    "security/clamav/setup-clamav-fedora.sh": [("ClamAV and SELinux on Fedora", "networking-and-security/security/clamav-selinux-implementation-guide/")],
+    "security/network-tools/firewall-audit.sh": [("firewalld cheat sheet", "networking-and-security/security/fedora-firewall-cheat-sheet/")],
+    "utils/cockpit-vm-diag.sh": [("Cockpit cheat sheet", "linux-general/system-administration/cockpit-cheat-sheet/")],
+    "utils/fix-cockpit-vms.sh": [("Cockpit cheat sheet", "linux-general/system-administration/cockpit-cheat-sheet/")],
+    "utils/manage-vpn.sh": [("WireGuard cheat sheet", "networking-and-security/networking/wireguard-cheat-sheet/")],
+    "utils/toggle-tailscale.sh": [("Tailscale cheat sheet", "networking-and-security/networking/tailscale-mesh-cli-cheat-sheet/")],
+}
+
+# Arguments shown in the "Run it" command, for scripts that need them.
+RUN_ARGS = {
+    "maintenance/slim-services.sh": "-y",
+    "utils/browser-import.py": "bookmarks.html",
+    "utils/zipscan.py": "archive.zip",
+}
+# Commands that show what would happen without changing anything.
+# Scripts that accept --dry-run are detected automatically.
+PREVIEW_COMMANDS = {
+    "maintenance/slim-services.sh": "sudo bash slim-services.sh",
+    "updates/update-rocky.sh": "sudo bash update-rocky.sh -c",
+}
+# Setup needed before the first run.
+REQUIREMENTS = {
+    "security/network-tools/port-scanner.py": "Needs nmap and the `python-nmap` package.",
+}
+# Needs root, but does not check for it itself.
+RUN_AS_ROOT = {"security/clamav/clamav-nightly-scan.sh"}
+# Where a config file belongs.
+INSTALL_PATHS = {
+    "configs/alacritty.toml": "~/.config/alacritty/alacritty.toml",
+    "configs/dnf.conf": "/etc/dnf/dnf.conf",
+    "configs/fastfetch-laptop1-config.jsonc": "~/.config/fastfetch/config.jsonc",
+    "configs/fastfetch-laptop2-config.jsonc": "~/.config/fastfetch/config.jsonc",
+}
+
+OUTLINE_MIN_LINES = 100
+OUTLINE_MIN_SECTIONS = 3
 
 ACRONYMS = {
     "cli": "CLI", "dns": "DNS", "kde": "KDE", "rog": "ROG", "vpn": "VPN",
@@ -129,11 +180,115 @@ def describe(path: Path) -> str:
     return ""
 
 
+def _code_lines(path: Path) -> list[str]:
+    """The file's lines without comment-only lines."""
+    lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    return [line for line in lines if not line.lstrip().startswith("#")]
+
+
+ROOT_CHECK_RE = re.compile(r'''(?<!\\)\$(?:\{?EUID\}?|\(id -u\))"?\s+-(?:ne|eq)\s+0''')
+
+
 def needs_root(path: Path) -> bool:
+    """True if the script must be started as root (it checks, or is listed)."""
     if path.suffix != ".sh":
         return False
+    return path.as_posix() in RUN_AS_ROOT or any(ROOT_CHECK_RE.search(line) for line in _code_lines(path))
+
+
+def uses_sudo(path: Path) -> bool:
+    """True if the script is started as a normal user and calls sudo itself."""
+    if path.suffix != ".sh" or needs_root(path):
+        return False
+    return any(re.search(r"(?:^|[\s(|&;])sudo\s+(?!\.?/)[a-z]", line) for line in _code_lines(path))
+
+
+def run_section(path: Path) -> list[str]:
+    """Commands to download, review and run a script, or to fetch a config."""
+    rel, name = path.as_posix(), path.name
+    if path.suffix not in {".sh", ".py"}:
+        parts = ["## Get the file", "", "```bash", f"curl -fsSLO {RAW_BASE}/{rel}", "```", ""]
+        if rel in INSTALL_PATHS:
+            parts += [f"It belongs at `{INSTALL_PATHS[rel]}`. Back up your current file first.", ""]
+        return parts
+
     text = path.read_text(encoding="utf-8", errors="ignore")
-    return bool(re.search(r"EUID|\bsudo\b|id -u\)?\" -ne 0", text))
+    runner = "python3" if path.suffix == ".py" else "bash"
+    command = f"{runner} {name}"
+    preview = PREVIEW_COMMANDS.get(rel, "")
+    if not preview and any("--dry-run" in line for line in _code_lines(path)):
+        preview = f"{command} --dry-run"
+    if needs_root(path):
+        command = f"sudo {command}"
+    if rel in RUN_ARGS:
+        command += f" {RUN_ARGS[rel]}"
+
+    parts = ["## Run it", ""]
+    if rel in REQUIREMENTS:
+        parts += [REQUIREMENTS[rel], ""]
+    # Separate blocks, so one copy button never downloads and runs in one go.
+    if "BASH_SOURCE" in text:  # uses files next to it, so one download is not enough
+        parts += [
+            "Download it with the files it needs, and read it first:",
+            "",
+            "```bash",
+            f"git clone https://github.com/{REPO}.git",
+            f"cd {REPO.split('/')[1]}/{path.parent.as_posix()}",
+        ]
+    else:
+        parts += ["Download it and read it first:", "", "```bash", f"curl -fsSLO {RAW_BASE}/{rel}"]
+    parts += [f"less {name}", "```", ""]
+    if preview:
+        parts += ["Preview without changing anything:", "", "```bash", preview, "```", ""]
+    parts += ["Run it:", "", "```bash", command, "```", ""]
+    if uses_sudo(path):
+        parts += ["Run it as your normal user. It asks for your password when it needs `sudo`.", ""]
+    return parts
+
+
+RULE_RE = re.compile(r"^#\s*[-=]{8,}\s*$")
+INLINE_SECTION_RE = re.compile(r"^#\s*[-=]{3,}\s*(\S.*?)\s*[-=]{3,}\s*$")
+NUMBERED_SECTION_RE = re.compile(r"^\s{0,2}#\s*(\d+[.)]\s+\S.*)$")
+PY_SECTION_RE = re.compile(r"^(?:def|class)\s+([A-Za-z]\w*)")
+
+
+def outline(path: Path) -> list[tuple[int, str]]:
+    """(line number, title) for each section comment in a longer script."""
+    lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    if len(lines) < OUTLINE_MIN_LINES or path.suffix not in {".sh", ".py"}:
+        return []
+    found: list[tuple[int, str]] = []
+    for i, line in enumerate(lines):
+        title = ""
+        if RULE_RE.match(line):
+            continue
+        if path.suffix == ".py":
+            m = PY_SECTION_RE.match(line)
+            title = f"`{m.group(1)}`" if m else ""
+        elif 0 < i < len(lines) - 1 and RULE_RE.match(lines[i - 1]) and RULE_RE.match(lines[i + 1]):
+            title = line.lstrip("# ").strip()
+        elif m := INLINE_SECTION_RE.match(line) or NUMBERED_SECTION_RE.match(line):
+            title = m.group(1)
+        if title:
+            found.append((i + 1, title.rstrip(":")))
+    return found if len(found) >= OUTLINE_MIN_SECTIONS else []
+
+
+def outline_section(path: Path, source_index: int) -> list[str]:
+    sections = outline(path)
+    if not sections:
+        return []
+    # Line anchors are numbered per code block: source_index is the source block's position.
+    # The backslash stops "1." titles from starting a nested list.
+    items = [f"- [{re.sub(r'^([0-9]+)([.)])', r'\1\\\2', _esc(t))}](#__codelineno-{source_index}-{n}) (line {n})" for n, t in sections]
+    return ["## Outline", "", *items, ""]
+
+
+def guides_section(path: Path) -> list[str]:
+    guides = GUIDES.get(path.as_posix(), [])
+    if not guides:
+        return []
+    return ["## Related guides", "", *(f"- [{title}]({DOCS_SITE}{url})" for title, url in guides), ""]
 
 
 def _write_generated(path: Path, body: str) -> None:
@@ -150,16 +305,19 @@ def write_script_page(path: Path) -> None:
     rel = path.as_posix()
     lang, lang_label = LANGS[path.suffix]
     desc = describe(path)
-    lines = path.read_text(encoding="utf-8", errors="ignore").count("\n") + 1
+    lines = len(path.read_text(encoding="utf-8", errors="ignore").splitlines())
 
     chips = [lang_label, f"{lines} lines", f"{path.parent.as_posix()}/"]
     chip_html = "".join(f'<span class="kz-chip">{_esc(c)}</span>' for c in chips)
     if needs_root(path):
         chip_html += '<span class="kz-chip kz-chip--warn">Needs root</span>'
+    elif uses_sudo(path):
+        chip_html += '<span class="kz-chip kz-chip--warn">Uses sudo</span>'
 
     parts = [
         "---",
         f'title: "{path.name}"',
+        f"description: {json.dumps(desc or f'{path.name}: {lang_label} file from {SITE_TITLE}.', ensure_ascii=False)}",
         "---",
         "",
         GENERATED_MARKER,
@@ -179,6 +337,8 @@ def write_script_page(path: Path) -> None:
         "",
     ]
 
+    run = run_section(path)
+    parts += run + guides_section(path) + outline_section(path, run.count("```bash"))
     parts += [
         "## Source",
         "",
@@ -211,6 +371,7 @@ def write_folder_page(directory: Path) -> None:
     parts = [
         "---",
         f'title: "{title}"',
+        f"description: {json.dumps(FOLDER_DESCS.get(directory.name, title), ensure_ascii=False)}",
         "hide:",
         "  - toc",
         "---",
@@ -247,6 +408,7 @@ def write_home_page(folders: list[Path]) -> None:
     cards = "\n\n".join(_card(d, f"{d.name}/index.md") for d in folders)
     body = f"""---
 title: Home
+description: {json.dumps(SITE_TAGLINE)}
 hide:
   - navigation
   - toc
@@ -279,7 +441,7 @@ hide:
 
 ## Using a script
 
-Every page shows the full source, with buttons to open the raw file or view it on GitHub. To get everything at once, clone the repository:
+Every page shows the full source and the commands to download and run it. To get everything at once, clone the repository:
 
 ```bash
 git clone https://github.com/{REPO}.git
@@ -288,6 +450,11 @@ git clone https://github.com/{REPO}.git
 !!! warning "Read before you run"
     Many of these scripts change system settings and need root. Open the page,
     skim the source, and keep a snapshot or backup handy.
+
+## Guides
+
+Step-by-step guides and cheat sheets live on [Kaz's Wiki]({DOCS_SITE}). Start with
+[what setup.sh does]({DOCS_SITE}{GUIDES["provisioning/setup.sh"][0][1]}).
 """
     _write_generated(Path("index.md"), body)
 

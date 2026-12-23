@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Educational multi-threaded TCP socket scanner (College Project)
+# Educational multi-threaded TCP socket scanner (college project).
 import concurrent.futures
 import csv
 import logging

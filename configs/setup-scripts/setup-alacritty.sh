@@ -1,5 +1,5 @@
 #!/bin/bash
-# Automates Alacritty installation, font setup, and configuration for Fedora
+# Automates Alacritty installation, font setup, and configuration for Fedora.
 # Supports --dry-run flag to preview actions without modifying the system
 
 set -e

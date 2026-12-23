@@ -1,5 +1,5 @@
 #!/bin/bash
-# Remove Cockpit's "Web console: https://..." banner from SSH (motd) and console (issue) logins.
+# Removes Cockpit's "Web console: https://..." banner from SSH (motd) and console (issue) logins.
 # _netsharedpath stops rpm from re-creating the symlinks when cockpit-ws updates.
 # Run:  sudo ~/claude/remove-cockpit-banner.sh
 set -euo pipefail

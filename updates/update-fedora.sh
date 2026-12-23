@@ -1,5 +1,5 @@
 #!/bin/bash
-# Automated system maintenance, backup, and upgrade script designed for Fedora .
+# Automated system maintenance, backup, and upgrade script for Fedora.
 
 # Exit immediately on unhandled error, unset variable, or piped command failure
 set -euo pipefail

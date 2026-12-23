@@ -1,5 +1,5 @@
 #!/bin/bash
-# Optimization and Setup Script for ASUS ROG Zephyrus G15 on Fedora  KDE
+# Setup and optimization script for the ASUS ROG Zephyrus G15 on Fedora KDE.
 # Hardware Target: AMD Ryzen 9 6900HS & NVIDIA RTX 3070 Ti
 
 echo "Starting ASUS ROG optimization setup for Fedora ..."

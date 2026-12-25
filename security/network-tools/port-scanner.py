@@ -5,9 +5,16 @@ import csv
 import logging
 import os
 import socket
+import sys
 from datetime import datetime
 
-import nmap
+try:
+    import nmap
+except ModuleNotFoundError:
+    sys.exit("This script needs nmap and its Python module. Install them with:\n"
+             "  Fedora/Rocky (EPEL): sudo dnf install nmap python3-nmap\n"
+             "  Debian/Ubuntu:       sudo apt install nmap python3-nmap\n"
+             "  Arch:                sudo pacman -S nmap python-nmap")
 
 # Commonly used ports for quick scans
 COMMON_PORTS = [80, 443, 22, 21, 25]
@@ -293,13 +300,16 @@ def display_security_issues(target, security_issues):
 def main():
     print_banner()
 
+    output_dir = os.path.join(os.path.expanduser('~'), 'Downloads')
+    os.makedirs(output_dir, exist_ok=True)
+
     targets = get_targets()
     export_csv = get_output_options()
     security_scan = get_security_scan_option()
 
     for target in targets:
         log_filename = f"{target}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_scan_log.txt"
-        log_filepath = os.path.join(os.path.expanduser('~'), 'Downloads', log_filename)
+        log_filepath = os.path.join(output_dir, log_filename)
 
         configure_logger(log_filepath)
 
@@ -340,7 +350,7 @@ def main():
 
             if export_csv:
                 csv_filename = f"{target}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_scan_results.csv"
-                csv_filepath = os.path.join(os.path.expanduser('~'), 'Downloads', csv_filename)
+                csv_filepath = os.path.join(output_dir, csv_filename)
                 save_to_file([(target, port, status) for port, status in filtered_results], csv_filepath)
                 print(f"\nScan results saved to {csv_filepath}.")
 

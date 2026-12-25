@@ -54,6 +54,12 @@ def scan(path):
             print(f"   {'OK ' if ok else 'BAD'} {usz:>12}  {name}")
             pos = data_start + csz
 
-for p in sys.argv[1:]:
+args = sys.argv[1:]
+if not args or args[0] in ("-h", "--help"):
+    print("Usage: zipscan.py FILE.zip [FILE.zip ...]")
+    print("Checks each entry in a zip, even a truncated one, for completeness and CRC errors.")
+    sys.exit(0 if args else 2)
+
+for p in args:
     print(f"== {p}")
     scan(p)

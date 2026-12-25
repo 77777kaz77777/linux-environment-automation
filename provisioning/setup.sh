@@ -859,7 +859,8 @@ if selected GITHUB; then
       run install -m 755 "$REPO_TMP/updates/$SEL" "$INSTALL_DIR/update" &&
         { [[ $DRY_RUN -eq 1 ]] || ok "Installed $SEL as $INSTALL_DIR/update"; }
       for old in /usr/local/sbin/update /usr/sbin/update; do
-        [[ -e "$old" ]] && warn "An older '$old' also exists and may run instead of the new one. Remove it with: sudo rm $old"
+        # On Fedora 42+ and Arch, sbin is a link to bin, so this can be the file just installed
+        [[ -e "$old" && ! "$old" -ef "$INSTALL_DIR/update" ]] && warn "An older '$old' also exists and may run instead of the new one. Remove it with: sudo rm $old"
       done
     fi
 

@@ -61,7 +61,7 @@ jobs:
       - name: Commit auto-remediations
         id: auto-commit
         if: (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: stefanzweifel/git-auto-commit-action@v7
+        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7.3.1
         with:
           commit_message: "chore: fully automated shfmt and shellcheck fixes"
           commit_user_name: "github-actions[bot]"

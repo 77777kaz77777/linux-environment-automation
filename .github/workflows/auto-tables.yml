@@ -45,6 +45,7 @@ jobs:
           }
           
           IGNORE_FILES = {"README.md", "readme.md", "tree_output.txt"}
+          IGNORE_DIRS = {"assets"}  # site files, not scripts
           
           def get_file_description(filepath):
               if not os.path.isfile(filepath):
@@ -67,7 +68,7 @@ jobs:
           
           # Recursively walk through all directories
           for root, dirs, files in os.walk("."):
-              dirs[:] = [d for d in dirs if not d.startswith(".")]
+              dirs[:] = [d for d in dirs if not d.startswith(".") and d not in IGNORE_DIRS]
               
               valid_files = [f for f in files if f not in IGNORE_FILES]
               if valid_files:
@@ -85,7 +86,7 @@ jobs:
               
               table_output.append(f"### 📁 {folder_name}{header_desc}\n")
               table_output.append("| File | Description |")
-              table_output.append("|---|---|")
+              table_output.append("| --- | --- |")
               
               # Include all files, not just .md
               files = sorted([f for f in os.listdir(d_path) if os.path.isfile(os.path.join(d_path, f)) and f not in IGNORE_FILES])
@@ -95,7 +96,7 @@ jobs:
                   desc = get_file_description(file_path)
                   table_output.append(f"| <a href=\"{folder_name}/{f}\"><code>{f}</code></a> | {desc} |")
               
-              table_output.append("\n")
+              table_output.append("")
               
           final_str = "\n".join(table_output).strip()
           
@@ -111,9 +112,9 @@ jobs:
           
       - name: Commit and Push changes
         id: auto-commit
-        uses: stefanzweifel/git-auto-commit-action@v7
+        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7.3.1
         with:
-          commit_message: "ci: fix auto-tables script for bash and python files"
+          commit_message: "docs: update README tables"
           skip_fetch: true
           skip_push: true
 

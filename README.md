@@ -31,13 +31,6 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 ## 🌳 Repository Structure
 
 <!-- START_SECTION:tree -->
-### 📁 assets
-
-| File | Description |
-|---|---|
-| <a href="assets/social-card.png"><code>social-card.png</code></a> |  |
-
-
 ### 📁 configs (Terminal & CLI tool dotfiles)
 
 | File | Description |

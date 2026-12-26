@@ -104,8 +104,6 @@ Every push is syntax-checked on Fedora, Rocky Linux, Ubuntu, Debian, Arch, and A
 | File | Description |
 | --- | --- |
 | <a href="tools/apply-organization.py"><code>apply-organization.py</code></a> | This script reads the generated JSON manifest, moves and renames the script files into sanitized category subdirectories, and automatically compiles a ⁠README.md⁠ index table documenting them all. |
-| <a href="tools/finish_site.py"><code>finish_site.py</code></a> | Adds link previews, a useful 404 page and keyboard fixes to the built site. |
-| <a href="tools/generate_redirects.py"><code>generate_redirects.py</code></a> | Writes redirect pages so old links to moved scripts keep working on the site. |
 | <a href="tools/generate_site_config.py"><code>generate_site_config.py</code></a> | Generates the website's script pages, folder overviews and home page before the build. |
 | <a href="tools/organize-scripts.py"><code>organize-scripts.py</code></a> | This script scans a local directory of bash scripts, uses a local LLM via LM Studio to analyze and categorize each one, and compiles the metadata into a JSON manifest file. |
 | <a href="tools/update_links.sh"><code>update_links.sh</code></a> | Rewrites relative script/config links in Markdown files to full GitHub URLs. |

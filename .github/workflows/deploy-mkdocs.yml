@@ -1,8 +1,8 @@
+---
 name: Deploy Zensical
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,32 +10,13 @@ concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.x'
-      - run: pip install zensical pyyaml
-      - run: python tools/generate_site_config.py
-      - run: zensical build
-      # Keep old addresses of moved scripts working (see redirects.yml)
-      - run: python tools/generate_redirects.py site
-      # Link previews, 404 page and keyboard fixes
-      - run: python tools/finish_site.py site
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: site/
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
+  pages:
+    # Build + deploy live in 77777kaz77777/site-tools so both sites share one copy
+    uses: 77777kaz77777/site-tools/.github/workflows/zensical-pages.yml@v1
     permissions:
+      contents: read
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v5
+    with:
+      prebuild: python tools/generate_site_config.py
+      redirects: redirects.yml
